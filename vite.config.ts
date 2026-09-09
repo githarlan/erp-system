@@ -27,7 +27,6 @@ export default defineConfig({
       algorithm: 'gzip',
       threshold: 10240,
       deleteOriginFile: false,
-      compress: true,
       verbose: true
     })
   ],
@@ -61,10 +60,19 @@ export default defineConfig({
         },
         chunkFileNames: 'js/[name]-[hash].js',
         entryFileNames: 'js/[name]-[hash].js',
-        manualChunks: {
-          vendor: ['vue', 'vue-router', 'pinia'],
-          'element-plus': ['element-plus', '@element-plus/icons-vue'],
-          utils: ['axios']
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (
+              id.includes('element-plus') ||
+              id.includes('@element-plus/icons-vue')
+            ) {
+              return 'element-plus'
+            }
+            if (id.includes('axios')) {
+              return 'utils'
+            }
+            return 'vendor'
+          }
         }
       }
     }
