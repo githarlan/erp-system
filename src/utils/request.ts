@@ -1,13 +1,50 @@
-import axios from 'axios'
+import axios, {
+  type AxiosRequestConfig,
+  type InternalAxiosRequestConfig
+} from 'axios'
 import { ElMessage } from 'element-plus'
+import { useUserStore } from '@/stores'
+
+interface PendingTask {
+  /** 被挂起的请求 config（用于重试） */
+  config: InternalAxiosRequestConfig
+  /** 原请求 Promise 的 resolve（放行后调用） */
+  resolve: (value: any) => void
+  /** 原请求 Promise 的 reject（放行后调用） */
+  reject: (reason?: any) => void
+}
+
+let isRefreshing = false
+let pendingQueue: PendingTask[] = []
+
+const getBaseURL = () => import.meta.env.VITE_API_BASE_URL || 'http://192.168.0.183:85/api'
 
 const request = axios.create({
-  baseURL: '/api',
+  baseURL: getBaseURL(),
   timeout: 15000
 })
 
+function retry(config: InternalAxiosRequestConfig, token: string) {
+  config.headers.Authorization = `Bearer ${token}`
+  return request(config as AxiosRequestConfig)
+}
+
+function redirectToLogin() {
+  const userStore = useUserStore()
+  userStore.resetStore()
+  const redirect = encodeURIComponent(
+    window.location.pathname + window.location.search
+  )
+  window.location.href = `/login?redirect=${redirect}`
+}
+
 request.interceptors.request.use(
-  (config) => {
+  (config: InternalAxiosRequestConfig) => {
+    const userStore = useUserStore()
+    const token = userStore.access_token
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
     return config
   },
   (error) => Promise.reject(error)
@@ -16,14 +53,118 @@ request.interceptors.request.use(
 request.interceptors.response.use(
   (response) => {
     const res = response.data
-    if (res.code !== undefined && res.code !== 0 && res.code !== 200) {
-      ElMessage.error(res.message || '请求失败')
-      return Promise.reject(new Error(res.message || '请求失败'))
+    const code = res?.code
+    if (code === 0 || code === 200 || code === undefined) {
+      return res?.data !== undefined ? res.data : res
     }
-    return res
+    if (code === 401) {
+      const userStore = useUserStore()
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          pendingQueue.push({
+            config: response.config as InternalAxiosRequestConfig,
+            resolve,
+            reject
+          })
+        })
+      }
+      isRefreshing = true
+      if (!userStore.refresh_token) {
+        isRefreshing = false
+        // 登录相关接口（没有 token 时）不自动跳转，让前端自行处理
+        const url = response.config?.url || ''
+        if (
+          !userStore.access_token &&
+          (url.includes('/auth/login') || url.includes('/auth/captcha'))
+        ) {
+          ElMessage.error(res.message || '请求失败')
+          const err: any = new Error(res.message || '请求失败')
+          err._response = res
+          return Promise.reject(err)
+        }
+        redirectToLogin()
+        const err: any = new Error(res.message || '未登录')
+        err._response = res
+        return Promise.reject(err)
+      }
+      return userStore
+        .refreshToken()
+        .then(() => {
+          const newToken = userStore.access_token
+          pendingQueue.forEach(({ config, resolve }) => {
+            resolve(retry(config, newToken))
+          })
+          pendingQueue = []
+          return retry(response.config as InternalAxiosRequestConfig, newToken)
+        })
+        .catch(() => {
+          pendingQueue.forEach((reject) =>
+            reject(new Error('token refresh failed'))
+          )
+          pendingQueue = []
+          redirectToLogin()
+          const err: any = new Error(res.message || '登录已过期')
+          err._response = res
+          return Promise.reject(err)
+        })
+        .finally(() => {
+          isRefreshing = false
+        })
+    }
+    if (code === 403) {
+      ElMessage.error('无权限')
+      const err: any = new Error('无权限')
+      err._response = res
+      return Promise.reject(err)
+    }
+    ElMessage.error(res.message || '请求失败')
+    const err: any = new Error(res.message || '请求失败')
+    err._response = res
+    return Promise.reject(err)
   },
   (error) => {
-    ElMessage.error(error.message || '网络异常')
+    if (error.response?.status === 401) {
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          pendingQueue.push({
+            config: error.config as InternalAxiosRequestConfig,
+            resolve,
+            reject
+          })
+        })
+      }
+      const userStore = useUserStore()
+      isRefreshing = true
+      if (!userStore.refresh_token) {
+        isRefreshing = false
+        redirectToLogin()
+        return Promise.reject(error)
+      }
+      return userStore
+        .refreshToken()
+        .then(() => {
+          const newToken = userStore.access_token
+          pendingQueue.forEach(({ config, resolve }) => {
+            resolve(retry(config, newToken))
+          })
+          pendingQueue = []
+          return retry(error.config as InternalAxiosRequestConfig, newToken)
+        })
+        .catch(() => {
+          pendingQueue.forEach(({ reject }) =>
+            reject(new Error('token refresh failed'))
+          )
+          pendingQueue = []
+          redirectToLogin()
+          return Promise.reject(error)
+        })
+        .finally(() => {
+          isRefreshing = false
+        })
+    }
+    ElMessage.error(
+      error?.response?.data?.message || error.message || '网络异常'
+    )
     return Promise.reject(error)
   }
 )

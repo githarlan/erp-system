@@ -1,0 +1,378 @@
+<script setup lang="ts">
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  customerList,
+  customerCreate,
+  customerUpdate,
+  customerDelete
+} from '@/api/basic'
+import type {
+  CustomerItem,
+  CustomerFormState,
+  CustomerListParams,
+  CustomerCreateParams,
+  CustomerUpdateParams
+} from '@/types/basic/customer'
+import { usePermission } from '@/composables/usePermission'
+
+const { isSuperAdmin } = usePermission()
+const canEdit = computed(() => isSuperAdmin())
+
+const CACHE_KEY = 'page:basic:customer:query'
+
+const list = ref<CustomerItem[]>([])
+const total = ref(0)
+const loading = ref(false)
+const saving = ref(false)
+const dialogVisible = ref(false)
+const dialogTitle = ref('')
+const dialogType = ref<'create' | 'edit'>('create')
+
+const query = reactive<CustomerListParams>({
+  code: '',
+  name: '',
+  level: '',
+  status: undefined,
+  page: 1,
+  page_size: 20
+})
+
+const form = reactive<CustomerFormState>({
+  id: undefined,
+  code: '',
+  name: '',
+  contact: '',
+  phone: '',
+  email: '',
+  address: '',
+  level: '',
+  status: 1,
+  remark: ''
+})
+
+const formRef = ref()
+
+const rules = {
+  code: [{ required: true, message: '请输入客户编码', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入客户名称', trigger: 'blur' }]
+}
+
+function resetForm() {
+  form.id = undefined
+  form.code = ''
+  form.name = ''
+  form.contact = ''
+  form.phone = ''
+  form.email = ''
+  form.address = ''
+  form.level = ''
+  form.status = 1
+  form.remark = ''
+}
+
+function resetQuery() {
+  query.code = ''
+  query.name = ''
+  query.level = ''
+  query.status = undefined
+  query.page = 1
+  query.page_size = 20
+  loadList()
+}
+
+async function loadList() {
+  loading.value = true
+  try {
+    const data: any = await customerList(query)
+    list.value = data?.list || data?.records || data || []
+    total.value = data?.total || list.value.length
+  } catch {
+    list.value = []
+    total.value = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+function openCreate() {
+  dialogType.value = 'create'
+  dialogTitle.value = '新增客户'
+  resetForm()
+  dialogVisible.value = true
+}
+
+function openEdit(row: any) {
+  const item = row as CustomerItem
+  dialogType.value = 'edit'
+  dialogTitle.value = '编辑客户'
+  Object.assign(form, {
+    id: item.id,
+    code: item.code || '',
+    name: item.name || '',
+    contact: item.contact || '',
+    phone: item.phone || '',
+    email: item.email || '',
+    address: item.address || '',
+    level: item.level || '',
+    status: item.status ?? 1,
+    remark: item.remark || ''
+  })
+  dialogVisible.value = true
+}
+
+async function submitForm() {
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return
+  }
+  saving.value = true
+  try {
+    const payload: CustomerCreateParams = {
+      code: form.code,
+      name: form.name,
+      contact: form.contact,
+      phone: form.phone,
+      email: form.email,
+      address: form.address,
+      level: form.level,
+      status: form.status,
+      remark: form.remark
+    }
+    if (dialogType.value === 'create') {
+      await customerCreate(payload)
+    } else {
+      await customerUpdate({ id: form.id!, ...payload } as CustomerUpdateParams)
+    }
+    ElMessage.success('操作成功')
+    dialogVisible.value = false
+    loadList()
+  } catch {
+    // handled
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleDelete(row: any) {
+  const item = row as CustomerItem
+  try {
+    await ElMessageBox.confirm('确定删除该客户吗？', '提示', {
+      type: 'warning'
+    })
+    await customerDelete(item.id!)
+    ElMessage.success('操作成功')
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
+function exportExcel() {
+  ElMessage.info('导出功能待实现')
+}
+
+function saveCache() {
+  try {
+    sessionStorage.setItem(CACHE_KEY, JSON.stringify(query))
+  } catch {
+    // ignore
+  }
+}
+
+function restoreCache() {
+  try {
+    const raw = sessionStorage.getItem(CACHE_KEY)
+    if (raw) Object.assign(query, JSON.parse(raw))
+  } catch {
+    // ignore
+  }
+}
+
+onMounted(() => {
+  restoreCache()
+  loadList()
+})
+
+onBeforeUnmount(() => {
+  saveCache()
+})
+</script>
+
+<template>
+  <div class="page-container">
+    <el-form :inline="true" :model="query" @submit.prevent>
+      <el-form-item label="客户编码">
+        <el-input
+          v-model="query.code"
+          placeholder="请输入"
+          clearable
+          @keyup.enter="loadList"
+        />
+      </el-form-item>
+      <el-form-item label="客户名称">
+        <el-input
+          v-model="query.name"
+          placeholder="请输入"
+          clearable
+          @keyup.enter="loadList"
+        />
+      </el-form-item>
+      <el-form-item label="等级">
+        <el-select
+          v-model="query.level"
+          placeholder="全部"
+          clearable
+          style="width: 120px"
+        >
+          <el-option label="VIP" value="vip" />
+          <el-option label="普通" value="normal" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" @click="loadList">查询</el-button>
+        <el-button @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <div class="toolbar">
+      <el-button type="primary" :disabled="!canEdit" @click="openCreate"
+        >新增</el-button
+      >
+      <el-button @click="exportExcel">导出</el-button>
+    </div>
+
+    <el-table :data="list" v-loading="loading" border stripe>
+      <el-table-column prop="id" label="ID" width="80" />
+      <el-table-column prop="code" label="客户编码" width="140" />
+      <el-table-column prop="name" label="客户名称" />
+      <el-table-column prop="contact" label="联系人" width="120" />
+      <el-table-column prop="phone" label="电话" width="140" />
+      <el-table-column prop="email" label="邮箱" width="180" />
+      <el-table-column prop="level" label="等级" width="100">
+        <template #default="{ row }">
+          {{ row.level === 'vip' ? 'VIP' : '普通' }}
+        </template>
+      </el-table-column>
+      <el-table-column prop="address" label="地址" show-overflow-tooltip />
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
+            {{ row.status === 1 ? '启用' : '禁用' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" fixed="right" width="180">
+        <template #default="{ row }">
+          <el-button
+            link
+            type="primary"
+            :disabled="!canEdit"
+            @click="openEdit(row)"
+            >编辑</el-button
+          >
+          <el-button
+            link
+            type="danger"
+            :disabled="!canEdit"
+            @click="handleDelete(row)"
+            >删除</el-button
+          >
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-pagination
+      v-model:current-page="query.page"
+      v-model:page-size="query.page_size"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      layout="total, sizes, prev, pager, next, jumper"
+      @current-change="loadList"
+      @size-change="loadList"
+      style="margin-top: 16px; justify-content: flex-end"
+    />
+
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="客户编码" prop="code">
+              <el-input v-model="form.code" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="客户名称" prop="name">
+              <el-input v-model="form.name" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="联系人">
+              <el-input v-model="form.contact" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="电话">
+              <el-input v-model="form.phone" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="邮箱">
+              <el-input v-model="form.email" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="等级">
+              <el-select
+                v-model="form.level"
+                placeholder="请选择"
+                style="width: 100%"
+              >
+                <el-option label="VIP" value="vip" />
+                <el-option label="普通" value="normal" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="地址">
+              <el-input v-model="form.address" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="备注">
+              <el-input v-model="form.remark" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="状态">
+              <el-radio-group v-model="form.status">
+                <el-radio :value="1">启用</el-radio>
+                <el-radio :value="0">禁用</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitForm"
+          >确定</el-button
+        >
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style lang="scss" scoped>
+.page-container {
+  background: #fff;
+  padding: 16px;
+  border-radius: 6px;
+  .toolbar {
+    margin: 12px 0;
+    display: flex;
+    gap: 8px;
+  }
+}
+</style>

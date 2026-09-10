@@ -1,0 +1,369 @@
+<script setup lang="ts">
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  roleList,
+  roleCreate,
+  roleUpdate,
+  roleDelete,
+  menuTree,
+  roleMenuGet,
+  roleMenuSave
+} from '@/api/system'
+import type {
+  RoleItem,
+  RoleFormState,
+  RoleListParams
+} from '@/types/system/role'
+import type { MenuItem } from '@/types/system/menu'
+import { usePermission } from '@/composables/usePermission'
+
+const { isSuperAdmin } = usePermission()
+const canEdit = computed(() => isSuperAdmin())
+
+const CACHE_KEY = 'page:system:role:query'
+
+const list = ref<RoleItem[]>([])
+const total = ref(0)
+const loading = ref(false)
+const saving = ref(false)
+const dialogVisible = ref(false)
+const dialogTitle = ref('')
+const dialogType = ref<'create' | 'edit'>('create')
+
+const permVisible = ref(false)
+const menuTreeData = ref<MenuItem[]>([])
+const checkedMenuKeys = ref<number[]>([])
+const permRoleId = ref(0)
+
+const query = reactive<RoleListParams>({
+  name: '',
+  code: '',
+  status: undefined,
+  page: 1,
+  page_size: 20
+})
+
+const form = reactive<RoleFormState>({
+  id: undefined,
+  name: '',
+  code: '',
+  description: '',
+  status: 1
+})
+
+const formRef = ref()
+const treeRef = ref()
+
+const rules = {
+  name: [{ required: true, message: '请输入角色名称', trigger: 'blur' }],
+  code: [{ required: true, message: '请输入角色编码', trigger: 'blur' }]
+}
+
+function resetForm() {
+  form.id = undefined
+  form.name = ''
+  form.code = ''
+  form.description = ''
+  form.status = 1
+}
+
+function resetQuery() {
+  query.name = ''
+  query.code = ''
+  query.status = undefined
+  query.page = 1
+  query.page_size = 20
+  loadList()
+}
+
+async function loadList() {
+  loading.value = true
+  try {
+    const data: any = await roleList(query)
+    list.value = data?.list || data?.records || data || []
+    total.value = data?.total || list.value.length
+  } catch {
+    list.value = []
+    total.value = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+function openCreate() {
+  dialogType.value = 'create'
+  dialogTitle.value = '新增角色'
+  resetForm()
+  dialogVisible.value = true
+}
+
+function openEdit(row: any) {
+  const item = row as RoleItem
+  dialogType.value = 'edit'
+  dialogTitle.value = '编辑角色'
+  Object.assign(form, {
+    id: item.id,
+    name: item.name,
+    code: item.code,
+    description: item.description || '',
+    status: item.status
+  })
+  dialogVisible.value = true
+}
+
+async function submitForm() {
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return
+  }
+  saving.value = true
+  try {
+    if (dialogType.value === 'create') {
+      await roleCreate({
+        name: form.name,
+        code: form.code,
+        description: form.description || undefined,
+        status: form.status
+      })
+    } else {
+      await roleUpdate({
+        id: form.id!,
+        name: form.name,
+        code: form.code,
+        description: form.description || undefined,
+        status: form.status
+      })
+    }
+    ElMessage.success('操作成功')
+    dialogVisible.value = false
+    loadList()
+  } catch {
+    // handled
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleDelete(row: any) {
+  const item = row as RoleItem
+  try {
+    await ElMessageBox.confirm('确定删除该角色吗？', '提示', {
+      type: 'warning'
+    })
+    await roleDelete(item.id!)
+    ElMessage.success('操作成功')
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
+async function openPerm(row: any) {
+  const item = row as RoleItem
+  permRoleId.value = item.id!
+  try {
+    menuTreeData.value = await menuTree()
+    const checked: any = await roleMenuGet(item.id!)
+    checkedMenuKeys.value = Array.isArray(checked)
+      ? checked
+      : checked?.ids || []
+  } catch {
+    menuTreeData.value = []
+    checkedMenuKeys.value = []
+  }
+  permVisible.value = true
+}
+
+async function submitPerm() {
+  saving.value = true
+  try {
+    const keys = treeRef.value?.getCheckedKeys(false) || []
+    await roleMenuSave({ role_id: permRoleId.value, menu_ids: keys })
+    ElMessage.success('操作成功')
+    permVisible.value = false
+  } catch {
+    // handled
+  } finally {
+    saving.value = false
+  }
+}
+
+function saveCache() {
+  try {
+    sessionStorage.setItem(CACHE_KEY, JSON.stringify(query))
+  } catch {
+    // ignore
+  }
+}
+
+function restoreCache() {
+  try {
+    const raw = sessionStorage.getItem(CACHE_KEY)
+    if (raw) Object.assign(query, JSON.parse(raw))
+  } catch {
+    // ignore
+  }
+}
+
+onMounted(() => {
+  restoreCache()
+  loadList()
+})
+
+onBeforeUnmount(() => {
+  saveCache()
+})
+</script>
+
+<template>
+  <div class="page-container">
+    <el-form :inline="true" :model="query" @submit.prevent>
+      <el-form-item label="角色名称">
+        <el-input
+          v-model="query.name"
+          placeholder="请输入"
+          clearable
+          @keyup.enter="loadList"
+        />
+      </el-form-item>
+      <el-form-item label="角色编码">
+        <el-input
+          v-model="query.code"
+          placeholder="请输入"
+          clearable
+          @keyup.enter="loadList"
+        />
+      </el-form-item>
+      <el-form-item label="状态">
+        <el-select
+          v-model="query.status"
+          placeholder="全部"
+          clearable
+          style="width: 120px"
+        >
+          <el-option label="启用" :value="1" />
+          <el-option label="禁用" :value="0" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" @click="loadList">查询</el-button>
+        <el-button @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <div class="toolbar">
+      <el-button type="primary" :disabled="!canEdit" @click="openCreate"
+        >新增</el-button
+      >
+    </div>
+
+    <el-table :data="list" v-loading="loading" border stripe>
+      <el-table-column prop="id" label="ID" width="80" />
+      <el-table-column prop="name" label="角色名称" />
+      <el-table-column prop="code" label="角色编码" />
+      <el-table-column prop="description" label="角色描述" />
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
+            {{ row.status === 1 ? '启用' : '禁用' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="create_time" label="创建时间" width="180" />
+      <el-table-column label="操作" fixed="right" width="260">
+        <template #default="{ row }">
+          <el-button
+            link
+            type="primary"
+            :disabled="!canEdit"
+            @click="openEdit(row)"
+            >编辑</el-button
+          >
+          <el-button
+            link
+            type="warning"
+            :disabled="!canEdit"
+            @click="openPerm(row)"
+            >分配权限</el-button
+          >
+          <el-button
+            link
+            type="danger"
+            :disabled="!canEdit"
+            @click="handleDelete(row)"
+            >删除</el-button
+          >
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-pagination
+      v-model:current-page="query.page"
+      v-model:page-size="query.page_size"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      layout="total, sizes, prev, pager, next, jumper"
+      @current-change="loadList"
+      @size-change="loadList"
+      style="margin-top: 16px; justify-content: flex-end"
+    />
+
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="560">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+        <el-form-item label="角色名称" prop="name">
+          <el-input v-model="form.name" />
+        </el-form-item>
+        <el-form-item label="角色编码" prop="code">
+          <el-input v-model="form.code" />
+        </el-form-item>
+        <el-form-item label="角色描述">
+          <el-input v-model="form.description" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="form.status">
+            <el-radio :value="1">启用</el-radio>
+            <el-radio :value="0">禁用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitForm"
+          >确定</el-button
+        >
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="permVisible" title="分配菜单" width="520">
+      <el-tree
+        ref="treeRef"
+        :data="menuTreeData"
+        :props="{ label: 'name', children: 'children' }"
+        node-key="id"
+        show-checkbox
+        :default-checked-keys="checkedMenuKeys"
+      />
+      <template #footer>
+        <el-button @click="permVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitPerm"
+          >确定</el-button
+        >
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style lang="scss" scoped>
+.page-container {
+  background: #fff;
+  padding: 16px;
+  border-radius: 6px;
+  .toolbar {
+    margin: 12px 0;
+    display: flex;
+    gap: 8px;
+  }
+}
+</style>
