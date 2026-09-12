@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import request from '@/utils/request'
+import { menuTree as fetchMenuTree } from '@/api/system'
 import type { UserInfo, UserMenu } from '@/types/auth/auth'
+import type { MenuItem } from '@/types/system/menu'
 
 /** 用户状态 */
 interface UserState {
@@ -16,6 +18,8 @@ interface UserState {
   permissions: string[]
   /** 是否已加载过用户信息（用于路由守卫判断是否需拉取用户信息） */
   loaded: boolean
+  /** 系统完整菜单树（侧边栏和菜单管理页共用） */
+  menuTreeData: MenuItem[]
 }
 
 /** 从 localStorage 恢复的初始状态 */
@@ -44,7 +48,8 @@ export const useUserStore = defineStore('user', {
     user: initial.user,
     menus: [],
     permissions: [],
-    loaded: false
+    loaded: false,
+    menuTreeData: []
   }),
   getters: {
     /** 是否已登录 */
@@ -118,6 +123,15 @@ export const useUserStore = defineStore('user', {
       }
       localStorage.setItem('access_token', this.access_token)
       return data
+    },
+    /** 刷新系统菜单树（侧边栏和菜单管理页共用） */
+    async refreshMenuTree() {
+      try {
+        this.menuTreeData = await fetchMenuTree()
+      } catch {
+        this.menuTreeData = []
+      }
+      return this.menuTreeData
     }
   }
 })

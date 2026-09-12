@@ -1,4 +1,3 @@
-import { fileURLToPath, URL } from 'node:url'
 import path from 'node:path'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -24,6 +23,8 @@ export default defineConfig(({ command }) => {
         dirs: ['src/components'],
         extensions: ['vue'],
         deep: true,
+        include: [/\.vue$/, /\.vue\?vue/, /\.tsx$/],
+        exclude: [/[\\/]node_modules[\\/]/, /[\\/]\.git[\\/]/],
         resolvers: [ElementPlusResolver({ importStyle })],
         dts: 'src/types/components.d.ts'
       }),
@@ -31,7 +32,7 @@ export default defineConfig(({ command }) => {
         algorithm: 'gzip',
         threshold: 10240,
         deleteOriginFile: false,
-        verbose: true
+        verbose: false
       })
     ],
     optimizeDeps: {
@@ -48,7 +49,7 @@ export default defineConfig(({ command }) => {
     base: '/',
     resolve: {
       alias: {
-        '@': fileURLToPath(new URL('./src', import.meta.url))
+        '@': path.resolve(import.meta.dirname, 'src')
       }
     },
     build: {

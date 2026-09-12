@@ -24,6 +24,8 @@ import type {
 } from '@/types/basic/customer'
 import { usePermission } from '@/composables/usePermission'
 
+defineOptions({ name: 'BasicCustomer' })
+
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
 

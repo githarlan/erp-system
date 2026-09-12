@@ -15,6 +15,8 @@ import {
 import { materialList } from '@/api/basic'
 import type { TagMap } from '@/types/common/global'
 
+defineOptions({ name: 'InvStocktake' })
+
 interface StocktakeItem {
   id?: number
   material_id: number
@@ -52,7 +54,7 @@ const form = reactive({
 })
 
 const statusMap: TagMap = {
-  draft: { type: 'info', label: '草稿' },
+  pending: { type: 'info', label: '待审核' },
   confirmed: { type: 'success', label: '已确认' },
   cancelled: { type: 'danger', label: '已作废' }
 }
@@ -292,16 +294,16 @@ async function handleCancel(row: any) {
 }
 
 function canEdit(row: any) {
-  return row.status === 'draft'
+  return row.status === 'pending'
 }
 function canDelete(row: any) {
-  return row.status === 'draft' || row.status === 'cancelled'
+  return row.status === 'pending' || row.status === 'cancelled'
 }
 function canConfirm(row: any) {
-  return row.status === 'draft'
+  return row.status === 'pending'
 }
 function canCancel(row: any) {
-  return row.status === 'draft'
+  return row.status === 'pending'
 }
 
 onMounted(async () => {
@@ -329,7 +331,7 @@ onMounted(async () => {
           clearable
           style="width: 140px"
         >
-          <el-option label="草稿" value="draft" />
+          <el-option label="待审核" value="pending" />
           <el-option label="已确认" value="confirmed" />
           <el-option label="已作废" value="cancelled" />
         </el-select>

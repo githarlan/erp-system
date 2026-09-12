@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore, useTagsStore } from '@/stores'
-import { menuTree } from '@/api/system'
-import type { MenuItem, MenuNode } from '@/types/system/menu'
+import type { MenuNode } from '@/types/system/menu'
 
 const route = useRoute()
 const router = useRouter()
@@ -12,9 +11,8 @@ const userStore = useUserStore()
 const tagsStore = useTagsStore()
 
 const collapse = ref(false)
-const rawMenuTree = ref<MenuItem[]>([])
 
-function toMenuOptions(nodes: MenuItem[]): MenuNode[] {
+function toMenuOptions(nodes: any[]): MenuNode[] {
   return nodes
     .filter(
       (n) => n.visible === 1 && n.status !== 'disabled' && n.type !== 'button'
@@ -34,19 +32,11 @@ function toMenuOptions(nodes: MenuItem[]): MenuNode[] {
 }
 
 const menuItems = computed(() => {
-  return toMenuOptions(rawMenuTree.value)
+  return toMenuOptions(userStore.menuTreeData)
 })
 
-async function loadMenuTree() {
-  try {
-    rawMenuTree.value = await menuTree()
-  } catch {
-    rawMenuTree.value = []
-  }
-}
-
 onMounted(() => {
-  loadMenuTree()
+  userStore.refreshMenuTree()
 })
 
 const visitedViews = computed(() => tagsStore.visitedViews)
@@ -235,7 +225,7 @@ function handleCommand(cmd: string) {
         </el-tabs>
         <router-view v-slot="{ Component, route: r }">
           <transition name="fade-transform" mode="out-in">
-            <keep-alive :include="cachedViews">
+            <keep-alive :include="cachedViews" class="page-content">
               <component :is="Component" :key="r.fullPath" />
             </keep-alive>
           </transition>
@@ -331,9 +321,17 @@ function handleCommand(cmd: string) {
   background: #f5f7fa;
   padding: 12px;
   overflow: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .layout-tabs {
   margin-bottom: 10px;
+  flex-shrink: 0;
+}
+.page-content {
+  flex: 1;
+  min-height: 0;
 }
 .layout-tabs .tab-label {
   margin-right: 4px;

@@ -9,6 +9,11 @@ import type {
   MenuCreateParams
 } from '@/types/system/menu'
 import { usePermission } from '@/composables/usePermission'
+import { useUserStore } from '@/stores'
+
+defineOptions({ name: 'SystemMenu' })
+
+const userStore = useUserStore()
 
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
@@ -174,6 +179,7 @@ async function submitForm() {
     ElMessage.success('操作成功')
     dialogVisible.value = false
     loadList()
+    userStore.refreshMenuTree()
   } catch {
     // handled
   } finally {
@@ -192,6 +198,7 @@ async function handleDelete(row: any) {
     await menuDelete(item.id!)
     ElMessage.success('操作成功')
     loadList()
+    userStore.refreshMenuTree()
   } catch {
     // cancel
   }

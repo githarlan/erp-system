@@ -26,6 +26,8 @@ import type {
 import { usePermission } from '@/composables/usePermission'
 import { useUserStore } from '@/stores'
 
+defineOptions({ name: 'SystemUser' })
+
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
 const userStore = useUserStore()

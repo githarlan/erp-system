@@ -4,6 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import { getStockList, adjustStock } from '@/api/inventory'
 
+defineOptions({ name: 'InvStock' })
+
 const list = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)

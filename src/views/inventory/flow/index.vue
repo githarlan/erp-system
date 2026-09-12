@@ -3,6 +3,8 @@ import { ref, reactive, onMounted } from 'vue'
 import { getFlowList } from '@/api/inventory'
 import type { TagMap } from '@/types/common/global'
 
+defineOptions({ name: 'InvStockFlow' })
+
 const list = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)

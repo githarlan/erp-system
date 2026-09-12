@@ -26,6 +26,8 @@ import type {
 import type { MenuItem } from '@/types/system/menu'
 import { usePermission } from '@/composables/usePermission'
 
+defineOptions({ name: 'SystemRole' })
+
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
 

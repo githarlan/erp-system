@@ -14,6 +14,8 @@ import { supplierList, materialList } from '@/api/basic'
 import { getOrderList } from '@/api/purchase'
 import type { TagMap } from '@/types/common/global'
 
+defineOptions({ name: 'PurchaseReceipt' })
+
 interface ReceiptItem {
   id?: number
   order_item_id?: number
@@ -56,7 +58,7 @@ const form = reactive({
 const formRef = ref()
 
 const statusMap: TagMap = {
-  draft: { type: 'info', label: '草稿' },
+  pending: { type: 'info', label: '待审核' },
   confirmed: { type: 'success', label: '已入库' },
   cancelled: { type: 'danger', label: '已作废' }
 }
@@ -300,13 +302,13 @@ async function handleConfirm(row: any) {
 }
 
 function canEdit(row: any) {
-  return row.status === 'draft'
+  return row.status === 'pending'
 }
 function canDelete(row: any) {
-  return row.status === 'draft'
+  return row.status === 'pending'
 }
 function canConfirm(row: any) {
-  return row.status === 'draft'
+  return row.status === 'pending'
 }
 
 onMounted(() => {
@@ -334,7 +336,7 @@ onMounted(() => {
           clearable
           style="width: 140px"
         >
-          <el-option label="草稿" value="draft" />
+          <el-option label="待审核" value="pending" />
           <el-option label="已入库" value="confirmed" />
           <el-option label="已作废" value="cancelled" />
         </el-select>

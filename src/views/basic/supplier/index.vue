@@ -24,6 +24,8 @@ import type {
 } from '@/types/basic/supplier'
 import { usePermission } from '@/composables/usePermission'
 
+defineOptions({ name: 'BasicSupplier' })
+
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
 

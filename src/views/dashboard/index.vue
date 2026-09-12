@@ -2,6 +2,8 @@
 import { ref, onMounted } from 'vue'
 import type { StatCard } from '@/types/layout/dashboard'
 
+defineOptions({ name: 'Dashboard' })
+
 const cards = ref<StatCard[]>([
   { title: '用户总数', value: '0', icon: 'User', color: '#409EFF' },
   { title: '物料总数', value: '0', icon: 'Box', color: '#67C23A' },

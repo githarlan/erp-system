@@ -3,6 +3,8 @@ import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { logList } from '@/api/system'
 import type { LogItem } from '@/types/system/log'
 
+defineOptions({ name: 'SystemLog' })
+
 const CACHE_KEY = 'page:system:log:query'
 
 const list = ref<LogItem[]>([])

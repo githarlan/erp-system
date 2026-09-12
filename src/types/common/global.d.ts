@@ -40,7 +40,7 @@ export type PageParams = {
 export type Status = 'enabled' | 'disabled'
 
 /** 单据状态：草稿 / 已审核 / 部分入库 / 已完成 / 已作废 */
-export type FormStatus = 'draft' | 'confirmed' | 'partial' | 'completed' | 'cancelled'
+export type FormStatus = 'pending' | 'confirmed' | 'partial' | 'completed' | 'cancelled'
 
 /**
  * Element Plus el-tag 组件的 type 合法值

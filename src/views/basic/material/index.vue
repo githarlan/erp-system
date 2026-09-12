@@ -24,6 +24,8 @@ import type {
 } from '@/types/basic/material'
 import { usePermission } from '@/composables/usePermission'
 
+defineOptions({ name: 'BasicMaterial' })
+
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
 
