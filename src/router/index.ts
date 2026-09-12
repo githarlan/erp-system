@@ -70,6 +70,36 @@ export const asyncRoutes: RouteRecordRaw[] = [
         name: 'BasicAccount',
         component: () => import('@/views/basic/account/index.vue'),
         meta: { title: '结算账户', icon: 'Wallet' }
+      },
+      {
+        path: 'purchase/order',
+        name: 'PurchaseOrder',
+        component: () => import('@/views/purchase/order/index.vue'),
+        meta: { title: '采购订单', icon: 'DocumentCopy' }
+      },
+      {
+        path: 'purchase/receipt',
+        name: 'PurchaseReceipt',
+        component: () => import('@/views/purchase/receipt/index.vue'),
+        meta: { title: '采购入库', icon: 'Box' }
+      },
+      {
+        path: 'inventory/stock',
+        name: 'InvStock',
+        component: () => import('@/views/inventory/stock/index.vue'),
+        meta: { title: '库存台账', icon: 'Grid' }
+      },
+      {
+        path: 'inventory/flow',
+        name: 'InvStockFlow',
+        component: () => import('@/views/inventory/flow/index.vue'),
+        meta: { title: '库存流水', icon: 'Tickets' }
+      },
+      {
+        path: 'inventory/stocktake',
+        name: 'InvStocktake',
+        component: () => import('@/views/inventory/stocktake/index.vue'),
+        meta: { title: '库存盘点', icon: 'Clipboard' }
       }
     ]
   },

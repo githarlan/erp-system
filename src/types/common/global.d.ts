@@ -39,8 +39,23 @@ export type PageParams = {
 /** 启用/禁用状态 */
 export type Status = 'enabled' | 'disabled'
 
-/** 单据状态 */
-export type FormStatus = 'draft' | 'confirmed' | 'cancelled'
+/** 单据状态：草稿 / 已审核 / 部分入库 / 已完成 / 已作废 */
+export type FormStatus = 'draft' | 'confirmed' | 'partial' | 'completed' | 'cancelled'
+
+/**
+ * Element Plus el-tag 组件的 type 合法值
+ * 用于状态标签、类型标签等场景
+ */
+export type TagType = 'success' | 'danger' | 'warning' | 'info' | 'primary'
+
+/** 状态 → Tag 配置映射项 */
+export type TagMapItem = {
+  type: TagType
+  label: string
+}
+
+/** 通用状态/类型到标签配置的映射 Record */
+export type TagMap = Record<string, TagMapItem>
 
 /** 通用下拉选项 */
 export type SelectOption = {

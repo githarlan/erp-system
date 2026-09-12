@@ -1,3 +1,6 @@
+/** 菜单类型（与 DB sys_menu.menu_type enum 对齐） */
+export type MenuType = 'directory' | 'menu' | 'button'
+
 /** 菜单表单态（新增/编辑弹窗共用） */
 export type MenuFormState = {
   /** 菜单ID（编辑时有值，新增时 undefined） */
@@ -6,8 +9,8 @@ export type MenuFormState = {
   parent_id: number
   /** 菜单名称 */
   name: string
-  /** 菜单类型：dir / menu / btn */
-  type: 'dir' | 'menu' | 'btn'
+  /** 菜单类型：directory 目录 / menu 菜单 / button 按钮 */
+  type: MenuType
   /** 路由路径 */
   path?: string
   /** 前端组件路径 */
@@ -24,7 +27,7 @@ export type MenuFormState = {
   status: number
 }
 
-/** 完整菜单节点（树形表格用） */
+/** 完整菜单节点（树形表格 / 侧边栏用） */
 export type MenuItem = {
   /** 菜单ID */
   id?: number
@@ -38,16 +41,30 @@ export type MenuItem = {
   component?: string
   /** Element Plus 图标名称 */
   icon?: string
-  /** 菜单类型：dir 目录 / menu 菜单 / btn 按钮 */
-  type: 'dir' | 'menu' | 'btn'
+  /** 菜单类型：directory / menu / button */
+  type: MenuType
   /** 权限标识（按钮权限用） */
   permission?: string
   /** 排序值（越小越靠前） */
   sort: number
   /** 是否显示在侧边栏：1 显示 / 0 隐藏 */
   visible: number
+  /** 启用状态：enabled / disabled */
+  status?: 'enabled' | 'disabled'
   /** 子级菜单 */
   children?: MenuItem[]
+}
+
+/** 侧边栏菜单节点（扁平化后给 el-menu 用） */
+export type MenuNode = {
+  /** 路由路径（作为 el-menu / el-menu-item 的 index） */
+  path: string
+  /** 菜单标题 */
+  title: string
+  /** Element Plus 图标组件名 */
+  icon?: string
+  /** 子菜单 */
+  children?: MenuNode[]
 }
 
 /** 新增菜单请求参数 */
@@ -56,8 +73,8 @@ export type MenuCreateParams = {
   parent_id: number
   /** 菜单名称 */
   name: string
-  /** 菜单类型：dir / menu / btn */
-  type: string
+  /** 菜单类型：directory / menu / button */
+  type: MenuType
   /** 路由路径 */
   path?: string
   /** 组件路径 */

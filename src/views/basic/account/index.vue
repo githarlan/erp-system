@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import {
+  ref,
+  reactive,
+  computed,
+  onMounted,
+  onBeforeUnmount,
+  markRaw
+} from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete } from '@element-plus/icons-vue'
 import {
   accountList,
   accountCreate,
@@ -168,7 +176,9 @@ async function handleDelete(row: any) {
   const item = row as AccountItem
   try {
     await ElMessageBox.confirm('确定删除该账户吗？', '提示', {
-      type: 'warning'
+      type: 'error',
+      icon: markRaw(Delete),
+      customClass: 'delete-message-box'
     })
     await accountDelete(item.id!)
     ElMessage.success('操作成功')
@@ -399,6 +409,18 @@ onBeforeUnmount(() => {
   .toolbar {
     margin: 12px 0;
     display: flex;
+    gap: 8px;
+  }
+}
+</style>
+
+<style lang="scss">
+.delete-message-box {
+  .el-message-box__status {
+    color: #f56c6c;
+    font-size: 24px;
+  }
+  .el-message-box__container {
     gap: 8px;
   }
 }

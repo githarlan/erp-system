@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import {
+  ref,
+  reactive,
+  computed,
+  onMounted,
+  onBeforeUnmount,
+  markRaw
+} from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete } from '@element-plus/icons-vue'
 import {
   userList,
   userCreate,
@@ -16,9 +24,15 @@ import type {
   UserListParams
 } from '@/types/system/user'
 import { usePermission } from '@/composables/usePermission'
+import { useUserStore } from '@/stores'
 
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
+const userStore = useUserStore()
+
+function isSelf(row: UserItem) {
+  return userStore.user?.id === row.id
+}
 
 const CACHE_KEY = 'page:system:user:query'
 
@@ -162,7 +176,9 @@ async function handleDelete(row: any) {
   const item = row as UserItem
   try {
     await ElMessageBox.confirm('确定删除该用户吗？', '提示', {
-      type: 'warning'
+      type: 'error',
+      icon: markRaw(Delete),
+      customClass: 'delete-message-box'
     })
     console.log('[DEBUG] delete row:', item, 'id:', item.id)
     await userDelete(item.id!)
@@ -282,7 +298,14 @@ onBeforeUnmount(() => {
 
     <el-table :data="list" v-loading="loading" border stripe>
       <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="username" label="账号" />
+      <el-table-column prop="username" label="账号">
+        <template #default="{ row }">
+          {{ row.username
+          }}<span v-if="isSelf(row)" style="color: #409eff; margin-left: 4px"
+            >(我)</span
+          >
+        </template>
+      </el-table-column>
       <el-table-column prop="real_name" label="姓名" />
       <el-table-column label="角色">
         <template #default="{ row }">
@@ -302,21 +325,21 @@ onBeforeUnmount(() => {
           <el-button
             link
             type="primary"
-            :disabled="!canEdit"
+            :disabled="!canEdit || isSelf(row)"
             @click="openEdit(row)"
             >编辑</el-button
           >
           <el-button
             link
             type="warning"
-            :disabled="!canEdit"
+            :disabled="!canEdit || isSelf(row)"
             @click="openResetPwd(row)"
             >重置密码</el-button
           >
           <el-button
             link
             type="danger"
-            :disabled="!canEdit"
+            :disabled="!canEdit || isSelf(row)"
             @click="handleDelete(row)"
             >删除</el-button
           >
@@ -412,6 +435,18 @@ onBeforeUnmount(() => {
   .toolbar {
     margin: 12px 0;
     display: flex;
+    gap: 8px;
+  }
+}
+</style>
+
+<style lang="scss">
+.delete-message-box {
+  .el-message-box__status {
+    color: #f56c6c;
+    font-size: 24px;
+  }
+  .el-message-box__container {
     gap: 8px;
   }
 }

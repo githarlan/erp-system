@@ -1,0 +1,573 @@
+<script setup lang="ts">
+import { ref, reactive, computed, onMounted, markRaw } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete } from '@element-plus/icons-vue'
+import {
+  getStocktakeList,
+  getStocktakeShow,
+  createStocktake,
+  updateStocktake,
+  deleteStocktake,
+  confirmStocktake,
+  cancelStocktake,
+  getStockList
+} from '@/api/inventory'
+import { materialList } from '@/api/basic'
+import type { TagMap } from '@/types/common/global'
+
+interface StocktakeItem {
+  id?: number
+  material_id: number
+  material_name?: string
+  system_qty: number
+  actual_qty: number
+  diff_qty?: number
+  unit_price: number
+  diff_amount?: number
+}
+
+const list = ref<any[]>([])
+const total = ref(0)
+const loading = ref(false)
+const saving = ref(false)
+const dialogVisible = ref(false)
+const dialogTitle = ref('')
+const dialogType = ref<'create' | 'edit'>('create')
+
+const materialOptions = ref<any[]>([])
+const stockMap = ref<Record<number, number>>({}) // material_id -> qty
+
+const query = reactive({
+  keyword: '',
+  status: '' as string,
+  page: 1,
+  page_size: 20
+})
+
+const form = reactive({
+  id: undefined as number | undefined,
+  stocktake_date: '',
+  remark: '',
+  items: [] as StocktakeItem[]
+})
+
+const statusMap: TagMap = {
+  draft: { type: 'info', label: '草稿' },
+  confirmed: { type: 'success', label: '已确认' },
+  cancelled: { type: 'danger', label: '已作废' }
+}
+
+function resetForm() {
+  form.id = undefined
+  form.stocktake_date = ''
+  form.remark = ''
+  form.items = []
+}
+
+function resetQuery() {
+  query.keyword = ''
+  query.status = ''
+  query.page = 1
+  query.page_size = 20
+  loadList()
+}
+
+function calcDiff(idx: number) {
+  const it = form.items[idx]
+  it.system_qty = parseFloat(String(it.system_qty)) || 0
+  it.actual_qty = parseFloat(String(it.actual_qty)) || 0
+  it.unit_price = parseFloat(String(it.unit_price)) || 0
+  it.diff_qty = parseFloat((it.actual_qty - it.system_qty).toFixed(2))
+  it.diff_amount = parseFloat((it.diff_qty * it.unit_price).toFixed(2))
+}
+
+const totalDiffAmount = computed(() => {
+  let sum = 0
+  form.items.forEach((i) => {
+    const diff = (i.actual_qty || 0) - (i.system_qty || 0)
+    sum += diff * (i.unit_price || 0)
+  })
+  return sum.toFixed(2)
+})
+
+function addItem() {
+  form.items.push({
+    material_id: 0,
+    system_qty: 0,
+    actual_qty: 0,
+    unit_price: 0
+  })
+}
+
+function removeItem(idx: number) {
+  form.items.splice(idx, 1)
+}
+
+function onMaterialChange(idx: number) {
+  const mat = materialOptions.value.find(
+    (m) => m.id === form.items[idx].material_id
+  )
+  if (mat) {
+    form.items[idx].material_name = mat.name
+    if (!form.items[idx].unit_price) {
+      form.items[idx].unit_price = mat.price || 0
+    }
+    // 从 stockMap 查库存
+    const qty = stockMap.value[mat.id]
+    if (qty !== undefined) {
+      form.items[idx].system_qty = qty
+    }
+    calcDiff(idx)
+  }
+}
+
+async function loadMaterials() {
+  try {
+    const data: any = await materialList({
+      page: 1,
+      page_size: 9999,
+      status: 1
+    })
+    materialOptions.value = data?.list || data?.records || data || []
+  } catch {
+    materialOptions.value = []
+  }
+}
+
+async function loadStockMap() {
+  try {
+    const data: any = await getStockList({ page: 1, page_size: 9999 })
+    const rows: any[] = data?.list || data?.records || data || []
+    const map: Record<number, number> = {}
+    rows.forEach((r) => {
+      const mid = r.material_id ?? r.id
+      if (mid !== undefined) {
+        map[mid] = parseFloat(r.qty ?? 0) || 0
+      }
+    })
+    stockMap.value = map
+  } catch {
+    stockMap.value = {}
+  }
+}
+
+async function loadList() {
+  loading.value = true
+  try {
+    const params: any = { page: query.page, page_size: query.page_size }
+    if (query.keyword) params.keyword = query.keyword
+    if (query.status) params.status = query.status
+    const data: any = await getStocktakeList(params)
+    list.value = data?.list || data?.records || data || []
+    total.value = data?.total || list.value.length
+  } catch {
+    list.value = []
+    total.value = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+function openCreate() {
+  dialogType.value = 'create'
+  dialogTitle.value = '新增库存盘点'
+  resetForm()
+  addItem()
+  dialogVisible.value = true
+}
+
+async function openEdit(row: any) {
+  dialogType.value = 'edit'
+  dialogTitle.value = '编辑库存盘点'
+  try {
+    const data: any = await getStocktakeShow(row.id)
+    Object.assign(form, {
+      id: data?.id ?? row.id,
+      stocktake_date: data?.stocktake_date ?? row.stocktake_date,
+      remark: data?.remark ?? row.remark ?? ''
+    })
+    const rawItems: any[] = data?.items || []
+    form.items = rawItems.map((it) => ({
+      id: it.id,
+      material_id: it.material_id,
+      material_name: it.material_name,
+      system_qty: it.system_qty,
+      actual_qty: it.actual_qty,
+      unit_price: it.unit_price,
+      diff_qty: parseFloat(
+        ((it.actual_qty || 0) - (it.system_qty || 0)).toFixed(2)
+      ),
+      diff_amount: parseFloat(
+        (
+          ((it.actual_qty || 0) - (it.system_qty || 0)) *
+          (it.unit_price || 0)
+        ).toFixed(2)
+      )
+    }))
+    if (form.items.length === 0) addItem()
+  } catch {
+    resetForm()
+    addItem()
+  }
+  dialogVisible.value = true
+}
+
+async function submitForm() {
+  saving.value = true
+  try {
+    const itemsPayload = form.items.map((it) => ({
+      id: it.id,
+      material_id: it.material_id,
+      system_qty: parseFloat(String(it.system_qty)) || 0,
+      actual_qty: parseFloat(String(it.actual_qty)) || 0,
+      unit_price: parseFloat(String(it.unit_price)) || 0
+    }))
+    const payload = {
+      id: form.id,
+      stocktake_date: form.stocktake_date,
+      remark: form.remark || undefined,
+      items: itemsPayload
+    }
+    if (dialogType.value === 'create') {
+      await createStocktake(payload)
+    } else {
+      await updateStocktake(payload)
+    }
+    ElMessage.success('操作成功')
+    dialogVisible.value = false
+    loadList()
+  } catch {
+    // handled
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleDelete(row: any) {
+  try {
+    await ElMessageBox.confirm('确定删除该库存盘点单吗？', '提示', {
+      type: 'error',
+      icon: markRaw(Delete),
+      customClass: 'delete-message-box'
+    })
+    await deleteStocktake(row.id)
+    ElMessage.success('操作成功')
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
+async function handleConfirm(row: any) {
+  try {
+    await ElMessageBox.confirm(
+      '确定确认该盘点单吗？确认后将自动调整库存数量。',
+      '提示',
+      {
+        type: 'warning',
+        customClass: 'delete-message-box'
+      }
+    )
+    await confirmStocktake(row.id)
+    ElMessage.success('操作成功')
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
+async function handleCancel(row: any) {
+  try {
+    await ElMessageBox.confirm('确定作废该盘点单吗？', '提示', {
+      type: 'error',
+      icon: markRaw(Delete),
+      customClass: 'delete-message-box'
+    })
+    await cancelStocktake(row.id)
+    ElMessage.success('操作成功')
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
+function canEdit(row: any) {
+  return row.status === 'draft'
+}
+function canDelete(row: any) {
+  return row.status === 'draft' || row.status === 'cancelled'
+}
+function canConfirm(row: any) {
+  return row.status === 'draft'
+}
+function canCancel(row: any) {
+  return row.status === 'draft'
+}
+
+onMounted(async () => {
+  loadMaterials()
+  await loadStockMap()
+  loadList()
+})
+</script>
+
+<template>
+  <div class="page-container">
+    <el-form :inline="true" :model="query" @submit.prevent>
+      <el-form-item label="盘点单号">
+        <el-input
+          v-model="query.keyword"
+          placeholder="请输入单号"
+          clearable
+          @keyup.enter="loadList"
+        />
+      </el-form-item>
+      <el-form-item label="状态">
+        <el-select
+          v-model="query.status"
+          placeholder="全部"
+          clearable
+          style="width: 140px"
+        >
+          <el-option label="草稿" value="draft" />
+          <el-option label="已确认" value="confirmed" />
+          <el-option label="已作废" value="cancelled" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" @click="loadList">查询</el-button>
+        <el-button @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <div class="toolbar">
+      <el-button type="primary" @click="openCreate">新增</el-button>
+    </div>
+
+    <el-table :data="list" v-loading="loading" border stripe>
+      <el-table-column prop="stocktake_no" label="盘点单号" width="180" />
+      <el-table-column prop="stocktake_date" label="盘点日期" width="120" />
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }">
+          <el-tag :type="statusMap[row.status]?.type || 'info'">
+            {{ statusMap[row.status]?.label || row.status }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="remark" label="备注" show-overflow-tooltip />
+      <el-table-column prop="create_time" label="创建时间" width="170" />
+      <el-table-column label="操作" fixed="right" width="280">
+        <template #default="{ row }">
+          <el-button
+            plain
+            size="small"
+            @click="openEdit(row)"
+            :disabled="!canEdit(row)"
+            >编辑</el-button
+          >
+          <el-button
+            plain
+            size="small"
+            type="danger"
+            @click="handleDelete(row)"
+            :disabled="!canDelete(row)"
+            >删除</el-button
+          >
+          <el-button
+            plain
+            size="small"
+            type="success"
+            @click="handleConfirm(row)"
+            :disabled="!canConfirm(row)"
+            >确认</el-button
+          >
+          <el-button
+            plain
+            size="small"
+            type="warning"
+            @click="handleCancel(row)"
+            :disabled="!canCancel(row)"
+            >作废</el-button
+          >
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-pagination
+      v-model:current-page="query.page"
+      v-model:page-size="query.page_size"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      layout="total, sizes, prev, pager, next, jumper"
+      @current-change="loadList"
+      @size-change="loadList"
+      style="margin-top: 16px; justify-content: flex-end"
+    />
+
+    <el-dialog
+      v-model="dialogVisible"
+      :title="dialogTitle"
+      width="800"
+      destroy-on-close
+    >
+      <el-form :model="form" label-width="100px">
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="盘点日期" required>
+              <el-date-picker
+                v-model="form.stocktake_date"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="请选择"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="备注">
+              <el-input v-model="form.remark" type="textarea" :rows="2" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-form-item label="盘点明细">
+          <div style="width: 100%">
+            <el-table :data="form.items" border size="small">
+              <el-table-column label="物料" min-width="180">
+                <template #default="{ $index }">
+                  <el-select
+                    v-model="form.items[$index].material_id"
+                    filterable
+                    placeholder="请选择物料"
+                    style="width: 100%"
+                    @change="onMaterialChange($index)"
+                  >
+                    <el-option
+                      v-for="m in materialOptions"
+                      :key="m.id"
+                      :label="m.code ? `${m.code} - ${m.name}` : m.name"
+                      :value="m.id"
+                    />
+                  </el-select>
+                </template>
+              </el-table-column>
+              <el-table-column label="系统数量" width="110">
+                <template #default="{ $index }">
+                  <el-input-number
+                    v-model="form.items[$index].system_qty"
+                    :precision="2"
+                    size="small"
+                    style="width: 100%"
+                    @change="calcDiff($index)"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="实盘数量" width="110">
+                <template #default="{ $index }">
+                  <el-input-number
+                    v-model="form.items[$index].actual_qty"
+                    :precision="2"
+                    size="small"
+                    style="width: 100%"
+                    @change="calcDiff($index)"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="差异" width="100">
+                <template #default="{ $index }">
+                  <span
+                    :style="{
+                      color:
+                        (form.items[$index].diff_qty ?? 0) === 0
+                          ? ''
+                          : (form.items[$index].diff_qty ?? 0) > 0
+                            ? '#67c23a'
+                            : '#f56c6c'
+                    }"
+                  >
+                    {{ form.items[$index].diff_qty?.toFixed(2) || '0.00' }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column label="单价" width="110">
+                <template #default="{ $index }">
+                  <el-input-number
+                    v-model="form.items[$index].unit_price"
+                    :min="0"
+                    :precision="2"
+                    size="small"
+                    style="width: 100%"
+                    @change="calcDiff($index)"
+                  />
+                </template>
+              </el-table-column>
+              <el-table-column label="差异金额" width="110">
+                <template #default="{ $index }">
+                  <span>{{
+                    form.items[$index].diff_amount?.toFixed(2) || '0.00'
+                  }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="80">
+                <template #default="{ $index }">
+                  <el-button
+                    link
+                    type="danger"
+                    size="small"
+                    @click="removeItem($index)"
+                    >删除</el-button
+                  >
+                </template>
+              </el-table-column>
+            </el-table>
+            <div
+              style="
+                margin-top: 8px;
+                display: flex;
+                justify-content: space-between;
+              "
+            >
+              <el-button link type="primary" size="small" @click="addItem"
+                >+ 添加一行</el-button
+              >
+              <span style="font-weight: bold"
+                >差异合计：{{ totalDiffAmount }}</span
+              >
+            </div>
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitForm"
+          >确定</el-button
+        >
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style lang="scss" scoped>
+.page-container {
+  background: #fff;
+  padding: 16px;
+  border-radius: 6px;
+  .toolbar {
+    margin: 12px 0;
+    display: flex;
+    gap: 8px;
+  }
+}
+</style>
+
+<style lang="scss">
+.delete-message-box {
+  .el-message-box__status {
+    color: #f56c6c;
+    font-size: 24px;
+  }
+  .el-message-box__container {
+    gap: 8px;
+  }
+}
+</style>

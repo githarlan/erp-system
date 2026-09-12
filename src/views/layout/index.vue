@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import type { MenuOption } from 'element-plus'
 import { useUserStore, useTagsStore } from '@/stores'
+import { menuTree } from '@/api/system'
+import type { MenuItem, MenuNode } from '@/types/system/menu'
 
 const route = useRoute()
 const router = useRouter()
@@ -11,47 +12,41 @@ const userStore = useUserStore()
 const tagsStore = useTagsStore()
 
 const collapse = ref(false)
+const rawMenuTree = ref<MenuItem[]>([])
+
+function toMenuOptions(nodes: MenuItem[]): MenuNode[] {
+  return nodes
+    .filter(
+      (n) => n.visible === 1 && n.status !== 'disabled' && n.type !== 'button'
+    )
+    .map((n) => {
+      const item: MenuNode = {
+        path: '/' + n.path,
+        title: n.name,
+        icon: n.icon || undefined
+      }
+      if (n.children && n.children.length) {
+        const subChildren = toMenuOptions(n.children)
+        if (subChildren.length > 0) item.children = subChildren
+      }
+      return item
+    })
+}
 
 const menuItems = computed(() => {
-  const roleCode = userStore.roleCode
-  const items: MenuOption[] = [
-    { path: '/dashboard', title: '首页', icon: 'HomeFilled' },
-    {
-      path: '/system',
-      title: '系统管理',
-      icon: 'Setting',
-      children: [
-        ...(roleCode === 'super_admin'
-          ? [
-              { path: '/system/user', title: '用户管理', icon: 'User' },
-              {
-                path: '/system/role',
-                title: '角色管理',
-                icon: 'UserFilled'
-              },
-              { path: '/system/menu', title: '菜单管理', icon: 'Menu' }
-            ]
-          : []),
-        { path: '/system/log', title: '操作日志', icon: 'Document' }
-      ].filter((c) => c)
-    },
-    {
-      path: '/basic',
-      title: '基础资料',
-      icon: 'Files',
-      children: [
-        { path: '/basic/material', title: '物料管理', icon: 'Box' },
-        {
-          path: '/basic/supplier',
-          title: '供应商管理',
-          icon: 'OfficeBuilding'
-        },
-        { path: '/basic/customer', title: '客户管理', icon: 'Shop' },
-        { path: '/basic/account', title: '结算账户', icon: 'Wallet' }
-      ]
-    }
-  ]
-  return items
+  return toMenuOptions(rawMenuTree.value)
+})
+
+async function loadMenuTree() {
+  try {
+    rawMenuTree.value = await menuTree()
+  } catch {
+    rawMenuTree.value = []
+  }
+}
+
+onMounted(() => {
+  loadMenuTree()
 })
 
 const visitedViews = computed(() => tagsStore.visitedViews)
@@ -70,13 +65,14 @@ watch(
 watch(
   () => route.fullPath,
   () => {
-    if (route.name && route.name !== 'Login') {
+    const routeName = route.name
+    if (typeof routeName === 'string' && routeName !== 'Login') {
       tagsStore.addView({
-        name: route.name as string,
+        name: routeName,
         path: route.path,
         fullPath: route.fullPath,
-        title: (route.meta?.title as string) || route.name,
-        meta: route.meta
+        title: (route.meta?.title as string) || routeName,
+        meta: route.meta as Record<string, unknown>
       })
     }
   },
@@ -108,8 +104,7 @@ async function handleLogout() {
   try {
     await ElMessageBox.confirm('确定要退出登录吗？', '提示', {
       confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
+      cancelButtonText: '取消'
     })
     await userStore.logout()
     tagsStore.clearAll()
@@ -258,6 +253,8 @@ function handleCommand(cmd: string) {
   background-color: #304156;
   transition: width 0.28s;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 .logo {
   height: 60px;
@@ -268,9 +265,36 @@ function handleCommand(cmd: string) {
   color: #fff;
   background-color: #2b2f3a;
   overflow: hidden;
+  flex-shrink: 0;
 }
 .layout-aside .el-menu {
   border-right: none;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  height: 0;
+}
+.layout-aside .el-menu::-webkit-scrollbar {
+  width: 6px;
+}
+.layout-aside .el-menu::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+.layout-aside .el-menu::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+.layout-aside .el-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+.layout-aside .el-menu :deep(.el-sub-menu__title) {
+  background-color: #263445 !important;
+}
+.layout-aside .el-menu :deep(.el-sub-menu .el-menu-item) {
+  background-color: #304156;
+}
+.layout-aside .el-menu :deep(.el-sub-menu .el-menu-item:hover) {
+  background-color: #263445;
 }
 .layout-header {
   display: flex;

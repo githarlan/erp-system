@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, markRaw } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete } from '@element-plus/icons-vue'
 import { menuTree, menuCreate, menuUpdate, menuDelete } from '@/api/system'
-import type { MenuItem, MenuFormState } from '@/types/system/menu'
+import type {
+  MenuItem,
+  MenuFormState,
+  MenuCreateParams
+} from '@/types/system/menu'
 import { usePermission } from '@/composables/usePermission'
 
 const { isSuperAdmin } = usePermission()
@@ -15,13 +20,25 @@ const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const dialogType = ref<'create' | 'edit'>('create')
 
-const parentOptions = ref<MenuItem[]>([])
+const parentTreeData = computed(() => {
+  const filterBtn = (nodes: MenuItem[]): MenuItem[] => {
+    return nodes
+      .filter((n) => n.type !== 'button')
+      .map((n) => {
+        if (n.children && n.children.length) {
+          return { ...n, children: filterBtn(n.children) }
+        }
+        return { ...n }
+      })
+  }
+  return [{ id: 0, name: '根目录', children: filterBtn(list.value) }]
+})
 
 const form = reactive<MenuFormState>({
   id: undefined,
   parent_id: 0,
   name: '',
-  type: 'dir',
+  type: 'directory',
   path: '',
   component: '',
   icon: '',
@@ -68,32 +85,40 @@ function resetForm() {
   form.path = ''
   form.component = ''
   form.icon = ''
-  form.type = 'dir'
+  form.type = 'directory'
   form.permission = ''
   form.sort = 0
   form.visible = 1
   form.status = 1
 }
 
-function flattenTree(nodes: MenuItem[], result: MenuItem[] = []): MenuItem[] {
-  for (const n of nodes) {
-    result.push(n)
-    if (n.children && n.children.length) flattenTree(n.children, result)
-  }
-  return result
-}
-
 async function loadList() {
   loading.value = true
   try {
-    list.value = await menuTree()
-    parentOptions.value = flattenTree(list.value)
+    const raw = await menuTree()
+    list.value = markLevel(raw, 1)
   } catch {
     list.value = []
-    parentOptions.value = []
   } finally {
     loading.value = false
   }
+}
+
+function markLevel(nodes: MenuItem[], level: number): MenuItem[] {
+  return nodes.map((n) => {
+    const item: any = { ...n, _level: level }
+    if (n.children && n.children.length) {
+      item.children = markLevel(n.children, level + 1)
+    }
+    return item
+  })
+}
+
+function rowClassName({ row }: { row: any }) {
+  const lv = row._level || 1
+  if (lv === 1) return 'menu-row-l1'
+  if (lv === 2) return 'menu-row-l2'
+  return 'menu-row-l3'
 }
 
 function openCreate() {
@@ -129,7 +154,7 @@ async function submitForm() {
   }
   saving.value = true
   try {
-    const payload = {
+    const payload: MenuCreateParams = {
       parent_id: form.parent_id,
       name: form.name,
       type: form.type,
@@ -160,7 +185,9 @@ async function handleDelete(row: any) {
   const item = row as MenuItem
   try {
     await ElMessageBox.confirm('确定删除该菜单吗？', '提示', {
-      type: 'warning'
+      type: 'error',
+      icon: markRaw(Delete),
+      customClass: 'delete-message-box'
     })
     await menuDelete(item.id!)
     ElMessage.success('操作成功')
@@ -173,9 +200,9 @@ async function handleDelete(row: any) {
 function renderRowIcon(row: any) {
   const type = (row as MenuItem).type
   const map: Record<string, string> = {
-    dir: 'Folder',
+    directory: 'Folder',
     menu: 'Document',
-    btn: 'Operation'
+    button: 'Operation'
   }
   return map[type] || 'Document'
 }
@@ -200,6 +227,7 @@ onMounted(() => {
       row-key="id"
       default-expand-all
       :tree-props="{ children: 'children' }"
+      :row-class-name="rowClassName"
     >
       <el-table-column prop="name" label="菜单名称" width="220">
         <template #default="{ row }">
@@ -213,7 +241,7 @@ onMounted(() => {
         <template #default="{ row }">
           <el-tag size="small">
             {{
-              row.type === 'dir'
+              row.type === 'directory'
                 ? '目录'
                 : row.type === 'menu'
                   ? '菜单'
@@ -261,10 +289,7 @@ onMounted(() => {
         <el-form-item label="上级菜单">
           <el-tree-select
             v-model="form.parent_id"
-            :data="[
-              { id: 0, name: '根目录', children: parentOptions },
-              ...parentOptions
-            ]"
+            :data="parentTreeData"
             :props="{ label: 'name', children: 'children' }"
             node-key="id"
             check-strictly
@@ -273,15 +298,15 @@ onMounted(() => {
         </el-form-item>
         <el-form-item label="类型" prop="type">
           <el-radio-group v-model="form.type">
-            <el-radio value="dir">目录</el-radio>
+            <el-radio value="directory">目录</el-radio>
             <el-radio value="menu">菜单</el-radio>
-            <el-radio value="btn">按钮</el-radio>
+            <el-radio value="button">按钮</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="菜单名称" prop="name">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item v-if="form.type !== 'btn'" label="路由路径">
+        <el-form-item v-if="form.type !== 'button'" label="路由路径">
           <el-input v-model="form.path" />
         </el-form-item>
         <el-form-item v-if="form.type === 'menu'" label="组件路径">
@@ -290,7 +315,7 @@ onMounted(() => {
             placeholder="例如：system/user/index"
           />
         </el-form-item>
-        <el-form-item v-if="form.type !== 'btn'" label="图标">
+        <el-form-item v-if="form.type !== 'button'" label="图标">
           <el-input v-model="form.icon" placeholder="图标名称" />
           <div class="icon-picker">
             <el-icon
@@ -357,6 +382,34 @@ onMounted(() => {
         color: #409eff;
       }
     }
+  }
+  :deep(.menu-row-l1) {
+    background-color: #e8ecf1 !important;
+    td {
+      background-color: #e8ecf1 !important;
+      font-weight: 600;
+    }
+  }
+  :deep(.menu-row-l2) {
+    background-color: #f2f4f8 !important;
+    td {
+      background-color: #f2f4f8 !important;
+    }
+  }
+  :deep(.menu-row-l3) {
+    background-color: #fff !important;
+  }
+}
+</style>
+
+<style lang="scss">
+.delete-message-box {
+  .el-message-box__status {
+    color: #f56c6c;
+    font-size: 24px;
+  }
+  .el-message-box__container {
+    gap: 8px;
   }
 }
 </style>
