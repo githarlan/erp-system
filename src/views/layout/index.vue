@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore, useTagsStore } from '@/stores'
@@ -11,6 +11,66 @@ const userStore = useUserStore()
 const tagsStore = useTagsStore()
 
 const collapse = ref(false)
+
+const ctxMenuVisible = ref(false)
+const ctxMenuX = ref(0)
+const ctxMenuY = ref(0)
+const ctxMenuTag = ref<any>(null)
+
+function closeCtxMenu() {
+  ctxMenuVisible.value = false
+}
+
+function onTabContextMenu(e: MouseEvent, tag: any) {
+  e.preventDefault()
+  ctxMenuTag.value = tag
+  ctxMenuX.value = e.clientX
+  ctxMenuY.value = e.clientY
+  ctxMenuVisible.value = true
+}
+
+onMounted(() => {
+  userStore.refreshMenuTree()
+  document.addEventListener('click', closeCtxMenu)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', closeCtxMenu)
+})
+
+function handleAfterClose() {
+  if (ctxMenuTag.value && route.fullPath === ctxMenuTag.value.fullPath) {
+    const latest = tagsStore.visitedViews[tagsStore.visitedViews.length - 1]
+    router.push(latest ? latest.fullPath : '/dashboard')
+  }
+}
+
+function ctxCloseCurrent() {
+  if (!ctxMenuTag.value) return
+  const isActive = route.fullPath === ctxMenuTag.value.fullPath
+  tagsStore.removeView(ctxMenuTag.value).then(() => {
+    if (isActive) handleAfterClose()
+  })
+}
+
+function ctxCloseOther() {
+  if (!ctxMenuTag.value) return
+  const isActive = route.fullPath === ctxMenuTag.value.fullPath
+  tagsStore.removeOther(ctxMenuTag.value)
+  if (!isActive) {
+    router.push(ctxMenuTag.value.fullPath)
+  }
+}
+
+function ctxCloseRight() {
+  if (!ctxMenuTag.value) return
+  tagsStore.removeRight(ctxMenuTag.value)
+  handleAfterClose()
+}
+
+function ctxCloseAll() {
+  tagsStore.clearAll()
+  router.push('/dashboard')
+}
 
 function toMenuOptions(nodes: any[]): MenuNode[] {
   return nodes
@@ -212,17 +272,53 @@ function handleCommand(cmd: string) {
             :name="tag.fullPath"
           >
             <template #label>
-              <span class="tab-label">{{ tag.title }}</span>
-              <el-icon
-                v-if="!tag.meta?.affix"
-                class="tab-close"
-                @click.stop="closeTag(tag)"
+              <div
+                class="tab-label-wrap"
+                @contextmenu.prevent="onTabContextMenu($event, tag)"
               >
-                <Close />
-              </el-icon>
+                <span class="tab-label">{{ tag.title }}</span>
+                <el-icon
+                  v-if="!tag.meta?.affix"
+                  class="tab-close"
+                  @click.stop="closeTag(tag)"
+                >
+                  <Close />
+                </el-icon>
+              </div>
             </template>
           </el-tab-pane>
         </el-tabs>
+        <el-dropdown
+          :visible="ctxMenuVisible"
+          :hide-on-click="false"
+          :show-timeout="0"
+          popper-class="ctx-menu-popper"
+          trigger="manual"
+          @click.stop
+        >
+          <div
+            class="ctx-menu-anchor"
+            :style="{ left: ctxMenuX + 'px', top: ctxMenuY + 'px' }"
+          />
+          <template #dropdown>
+            <el-dropdown-menu @click="closeCtxMenu">
+              <el-dropdown-item
+                :disabled="ctxMenuTag?.meta?.affix"
+                @click="ctxCloseCurrent"
+                >关闭当前页</el-dropdown-item
+              >
+              <el-dropdown-item @click="ctxCloseOther"
+                >关闭其他页</el-dropdown-item
+              >
+              <el-dropdown-item @click="ctxCloseRight"
+                >关闭右边页</el-dropdown-item
+              >
+              <el-dropdown-item divided @click="ctxCloseAll"
+                >关闭所有页</el-dropdown-item
+              >
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <router-view v-slot="{ Component, route: r }">
           <transition name="fade-transform" mode="out-in">
             <keep-alive :include="cachedViews" class="page-content">
@@ -333,8 +429,24 @@ function handleCommand(cmd: string) {
   flex: 1;
   min-height: 0;
 }
-.layout-tabs .tab-label {
+.layout-tabs .tab-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+}
+.tab-label {
   margin-right: 4px;
+}
+.ctx-menu-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 9999;
+}
+:deep(.ctx-menu-popper) {
+  z-index: 9999;
 }
 .tab-close {
   font-size: 12px;

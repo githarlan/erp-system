@@ -60,7 +60,9 @@ export const useUserStore = defineStore('user', {
   actions: {
     /** 登录 */
     async login(payload: { username: string; password: string; captcha_id?: string; captcha_code?: string }) {
-      const data: any = await request.post('/auth/login', payload)
+      const oldRefreshToken = this.refresh_token || localStorage.getItem('refresh_token') || ''
+      const payloadWithOld = oldRefreshToken ? { ...payload, old_refresh_token: oldRefreshToken } : payload
+      const data: any = await request.post('/auth/login', payloadWithOld)
       this.access_token = data.access_token || data.token
       this.refresh_token = data.refresh_token
       localStorage.setItem('access_token', this.access_token)
@@ -72,7 +74,9 @@ export const useUserStore = defineStore('user', {
     /** 退出登录 */
     async logout() {
       try {
-        await request.post('/auth/logout')
+        await request.post('/auth/logout', {
+          refresh_token: this.refresh_token
+        })
       } catch {
         // ignore
       }

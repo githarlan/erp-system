@@ -100,6 +100,42 @@ export const asyncRoutes: RouteRecordRaw[] = [
         name: 'InvStocktake',
         component: () => import('@/views/inventory/stocktake/index.vue'),
         meta: { title: '库存盘点', icon: 'Clipboard' }
+      },
+      {
+        path: 'finance/ap-bill',
+        name: 'FinanceApBill',
+        component: () => import('@/views/finance/ap-bill/index.vue'),
+        meta: { title: '应付对账单', icon: 'Money' }
+      },
+      {
+        path: 'finance/payment',
+        name: 'FinancePayment',
+        component: () => import('@/views/finance/payment/index.vue'),
+        meta: { title: '付款单', icon: 'Wallet' }
+      },
+      {
+        path: 'finance/ar-bill',
+        name: 'FinanceArBill',
+        component: () => import('@/views/finance/ar-bill/index.vue'),
+        meta: { title: '应收对账单', icon: 'Money' }
+      },
+      {
+        path: 'finance/receipt',
+        name: 'FinanceReceipt',
+        component: () => import('@/views/finance/receipt/index.vue'),
+        meta: { title: '收款单', icon: 'Wallet' }
+      },
+      {
+        path: 'finance/cash-flow',
+        name: 'FinanceCashFlow',
+        component: () => import('@/views/finance/cash-flow/index.vue'),
+        meta: { title: '资金流水', icon: 'Tickets' }
+      },
+      {
+        path: 'finance/report',
+        name: 'FinanceReport',
+        component: () => import('@/views/finance/report/index.vue'),
+        meta: { title: '财务报表', icon: 'DataAnalysis' }
       }
     ]
   },
