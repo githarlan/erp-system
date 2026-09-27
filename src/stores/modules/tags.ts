@@ -1,19 +1,20 @@
 import { defineStore } from 'pinia'
-import type { TagView } from '@/types/layout/tags'
+import type { TagView, TagsState } from '@/types/layout/tags'
 
-/** 标签页状态 */
-interface TagsState {
-  /** 已打开的标签页列表 */
-  visitedViews: TagView[]
-  /** keep-alive 缓存的组件名数组 */
-  cachedViews: string[]
+/** 首页固定标签（刷新后默认保留，作为第一个 tab） */
+const HOME_TAG: TagView = {
+  name: 'Dashboard',
+  path: '/dashboard',
+  fullPath: '/dashboard',
+  title: '首页',
+  meta: { affix: true, keepAlive: true, title: '首页', icon: 'HomeFilled' }
 }
 
 /** 标签页 Store（控制顶部 tab 切换和 keep-alive 缓存） */
 export const useTagsStore = defineStore('tags', {
   state: (): TagsState => ({
-    visitedViews: [],
-    cachedViews: []
+    visitedViews: [HOME_TAG],
+    cachedViews: ['Dashboard']
   }),
   actions: {
     /** 添加一个标签页（重复 path 不重复加） */

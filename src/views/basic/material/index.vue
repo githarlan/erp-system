@@ -5,9 +5,10 @@ import {
   computed,
   onMounted,
   onBeforeUnmount,
-  markRaw
+  markRaw,
+  h
 } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import {
   materialList,
@@ -23,11 +24,15 @@ import type {
   MaterialUpdateParams
 } from '@/types/basic/material'
 import { usePermission } from '@/composables/usePermission'
+import { useTableWidth } from '@/composables/useTableWidth'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
 
 defineOptions({ name: 'BasicMaterial' })
 
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
+const tableWidth = useTableWidth()
 
 const CACHE_KEY = 'page:basic:material:query'
 
@@ -179,8 +184,110 @@ async function handleDelete(row: any) {
   }
 }
 
-function exportExcel() {
-  ElMessage.info('导出功能待实现')
+const tableColumns = computed<any[]>(() => [
+  { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
+  {
+    key: 'code',
+    dataKey: 'code',
+    title: '物料编码',
+    width: 140,
+    resizable: true
+  },
+  {
+    key: 'name',
+    dataKey: 'name',
+    title: '物料名称',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'category',
+    dataKey: 'category',
+    title: '分类',
+    width: 120,
+    resizable: true
+  },
+  { key: 'spec', dataKey: 'spec', title: '规格', width: 140, resizable: true },
+  { key: 'unit', dataKey: 'unit', title: '单位', width: 80, resizable: true },
+  {
+    key: 'price',
+    dataKey: 'price',
+    title: '单价',
+    width: 100,
+    resizable: true
+  },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 90,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElTag, { type: rowData.status === 1 ? 'success' : 'danger' }, () =>
+        rowData.status === 1 ? '启用' : '禁用'
+      )
+  },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 180,
+    fixed: 'right',
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'primary',
+            disabled: !canEdit.value,
+            onClick: () => openEdit(rowData)
+          },
+          () => '编辑'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'danger',
+            disabled: !canEdit.value,
+            onClick: () => handleDelete(rowData)
+          },
+          () => '删除'
+        )
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'id', label: 'ID' },
+  { prop: 'code', label: '物料编码' },
+  { prop: 'name', label: '物料名称' },
+  { prop: 'category', label: '分类' },
+  { prop: 'spec', label: '规格' },
+  { prop: 'unit', label: '单位' },
+  { prop: 'price', label: '单价' },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => (v === 1 ? '启用' : '禁用')
+  },
+  { prop: 'create_time', label: '创建时间' }
+]
+
+async function exportExcel() {
+  const params = { ...query, page: 1, page_size: 99999 }
+  const data: any = await materialList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '物料档案')
+  ElMessage.success('导出成功')
 }
 
 function saveCache() {
@@ -250,41 +357,14 @@ onBeforeUnmount(() => {
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="code" label="物料编码" width="140" />
-      <el-table-column prop="name" label="物料名称" />
-      <el-table-column prop="category" label="分类" width="120" />
-      <el-table-column prop="spec" label="规格" width="140" />
-      <el-table-column prop="unit" label="单位" width="80" />
-      <el-table-column prop="price" label="单价" width="100" />
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
-            {{ row.status === 1 ? '启用' : '禁用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="create_time" label="创建时间" width="180" />
-      <el-table-column label="操作" fixed="right" width="180">
-        <template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            :disabled="!canEdit"
-            @click="openEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            link
-            type="danger"
-            :disabled="!canEdit"
-            @click="handleDelete(row)"
-            >删除</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"

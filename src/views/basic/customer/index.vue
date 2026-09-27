@@ -5,9 +5,10 @@ import {
   computed,
   onMounted,
   onBeforeUnmount,
-  markRaw
+  markRaw,
+  h
 } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import {
   customerList,
@@ -23,11 +24,15 @@ import type {
   CustomerUpdateParams
 } from '@/types/basic/customer'
 import { usePermission } from '@/composables/usePermission'
+import { useTableWidth } from '@/composables/useTableWidth'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
 
 defineOptions({ name: 'BasicCustomer' })
 
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
+const tableWidth = useTableWidth()
 
 const CACHE_KEY = 'page:basic:customer:query'
 
@@ -181,8 +186,75 @@ async function handleDelete(row: any) {
   }
 }
 
-function exportExcel() {
-  ElMessage.info('导出功能待实现')
+const tableColumns = computed<any[]>(() => [
+  { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
+  { key: 'code', dataKey: 'code', title: '客户编码', width: 140, resizable: true },
+  { key: 'name', dataKey: 'name', title: '客户名称', width: 180, resizable: true },
+  { key: 'contact', dataKey: 'contact', title: '联系人', width: 120, resizable: true },
+  { key: 'phone', dataKey: 'phone', title: '电话', width: 140, resizable: true },
+  { key: 'email', dataKey: 'email', title: '邮箱', width: 180, resizable: true },
+  {
+    key: 'level',
+    dataKey: 'level',
+    title: '等级',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      rowData.level === 'vip' ? 'VIP' : '普通'
+  },
+  { key: 'address', dataKey: 'address', title: '地址', width: 200, resizable: true },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 90,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElTag, { type: rowData.status === 1 ? 'success' : 'danger' }, () =>
+        rowData.status === 1 ? '启用' : '禁用'
+      )
+  },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 180,
+    fixed: 'right',
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(ElButton, { link: true, type: 'primary', disabled: !canEdit.value, onClick: () => openEdit(rowData) }, () => '编辑'),
+        h(ElButton, { link: true, type: 'danger', disabled: !canEdit.value, onClick: () => handleDelete(rowData) }, () => '删除')
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'id', label: 'ID' },
+  { prop: 'code', label: '客户编码' },
+  { prop: 'name', label: '客户名称' },
+  { prop: 'contact', label: '联系人' },
+  { prop: 'phone', label: '电话' },
+  { prop: 'email', label: '邮箱' },
+  {
+    prop: 'level',
+    label: '等级',
+    formatter: (_r, v) => (v === 'vip' ? 'VIP' : '普通')
+  },
+  { prop: 'address', label: '地址' },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => (v === 1 ? '启用' : '禁用')
+  }
+]
+
+async function exportExcel() {
+  const params = { ...query, page: 1, page_size: 99999 }
+  const data: any = await customerList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '客户档案')
+  ElMessage.success('导出成功')
 }
 
 function saveCache() {
@@ -255,45 +327,14 @@ onBeforeUnmount(() => {
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="code" label="客户编码" width="140" />
-      <el-table-column prop="name" label="客户名称" />
-      <el-table-column prop="contact" label="联系人" width="120" />
-      <el-table-column prop="phone" label="电话" width="140" />
-      <el-table-column prop="email" label="邮箱" width="180" />
-      <el-table-column prop="level" label="等级" width="100">
-        <template #default="{ row }">
-          {{ row.level === 'vip' ? 'VIP' : '普通' }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="address" label="地址" show-overflow-tooltip />
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
-            {{ row.status === 1 ? '启用' : '禁用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" fixed="right" width="180">
-        <template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            :disabled="!canEdit"
-            @click="openEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            link
-            type="danger"
-            :disabled="!canEdit"
-            @click="handleDelete(row)"
-            >删除</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"

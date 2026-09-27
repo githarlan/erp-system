@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore, useTagsStore } from '@/stores'
@@ -12,21 +12,78 @@ const tagsStore = useTagsStore()
 
 const collapse = ref(false)
 
-const ctxMenuVisible = ref(false)
 const ctxMenuX = ref(0)
 const ctxMenuY = ref(0)
 const ctxMenuTag = ref<any>(null)
+const ctxDropdownRef = ref<any>(null)
+const anchorBtnRef = ref<HTMLElement | null>(null)
+const tabsRef = ref<InstanceType<typeof import('element-plus').ElTabs> | null>(
+  null
+)
 
 function closeCtxMenu() {
-  ctxMenuVisible.value = false
+  ctxDropdownRef.value?.handleClose()
 }
 
-function onTabContextMenu(e: MouseEvent, tag: any) {
+function onTabsContextMenu(e: MouseEvent) {
+  const target = e.target as HTMLElement
+  const item = target.closest('.el-tabs__item') as HTMLElement | null
+  if (!item || !tabsRef.value) return
+  const els = Array.from(
+    (tabsRef.value as any).$el.querySelectorAll('.el-tabs__item')
+  ) as HTMLElement[]
+  const idx = els.indexOf(item)
+  if (idx === -1 || idx >= tagsStore.visitedViews.length) return
+  const tag = tagsStore.visitedViews[idx]
+  if (!tag) return
   e.preventDefault()
   ctxMenuTag.value = tag
   ctxMenuX.value = e.clientX
   ctxMenuY.value = e.clientY
-  ctxMenuVisible.value = true
+  // 等 DOM 把 anchor button 定位到鼠标处，再手动触发它的 contextmenu
+  // 让 el-dropdown 以为用户右键点在了 button 上
+  nextTick(() => {
+    const btn = anchorBtnRef.value
+    if (!btn) return
+    const ev = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: e.clientX,
+      clientY: e.clientY
+    })
+    btn.dispatchEvent(ev)
+  })
+}
+
+function handleCtxCommand(cmd: string) {
+  const tag = ctxMenuTag.value
+  if (!tag) return
+  const isActive = route.fullPath === tag.fullPath
+  switch (cmd) {
+    case 'close-current':
+      tagsStore.removeView(tag).then((views) => {
+        if (isActive) {
+          const latest = views[views.length - 1]
+          router.push(latest ? latest.fullPath : '/dashboard')
+        }
+      })
+      break
+    case 'close-other':
+      tagsStore.removeOther(tag)
+      if (!isActive) router.push(tag.fullPath)
+      break
+    case 'close-right':
+      tagsStore.removeRight(tag)
+      if (route.fullPath !== tag.fullPath) {
+        const latest = tagsStore.visitedViews[tagsStore.visitedViews.length - 1]
+        router.push(latest ? latest.fullPath : '/dashboard')
+      }
+      break
+    case 'close-all':
+      tagsStore.clearAll()
+      router.push('/dashboard')
+      break
+  }
 }
 
 onMounted(() => {
@@ -36,41 +93,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('click', closeCtxMenu)
 })
-
-function handleAfterClose() {
-  if (ctxMenuTag.value && route.fullPath === ctxMenuTag.value.fullPath) {
-    const latest = tagsStore.visitedViews[tagsStore.visitedViews.length - 1]
-    router.push(latest ? latest.fullPath : '/dashboard')
-  }
-}
-
-function ctxCloseCurrent() {
-  if (!ctxMenuTag.value) return
-  const isActive = route.fullPath === ctxMenuTag.value.fullPath
-  tagsStore.removeView(ctxMenuTag.value).then(() => {
-    if (isActive) handleAfterClose()
-  })
-}
-
-function ctxCloseOther() {
-  if (!ctxMenuTag.value) return
-  const isActive = route.fullPath === ctxMenuTag.value.fullPath
-  tagsStore.removeOther(ctxMenuTag.value)
-  if (!isActive) {
-    router.push(ctxMenuTag.value.fullPath)
-  }
-}
-
-function ctxCloseRight() {
-  if (!ctxMenuTag.value) return
-  tagsStore.removeRight(ctxMenuTag.value)
-  handleAfterClose()
-}
-
-function ctxCloseAll() {
-  tagsStore.clearAll()
-  router.push('/dashboard')
-}
 
 function toMenuOptions(nodes: any[]): MenuNode[] {
   return nodes
@@ -260,60 +282,58 @@ function handleCommand(cmd: string) {
 
       <el-main class="layout-main">
         <el-tabs
+          ref="tabsRef"
           :key="route.fullPath"
           v-model="activeTab"
           type="card"
           class="layout-tabs"
           @tab-click="handleTabClick"
+          @contextmenu="onTabsContextMenu"
         >
           <el-tab-pane
-            v-for="tag in visitedViews"
+            v-for="(tag, idx) in visitedViews"
             :key="tag.fullPath"
             :name="tag.fullPath"
+            :data-tag-idx="idx"
           >
             <template #label>
-              <div
-                class="tab-label-wrap"
-                @contextmenu.prevent="onTabContextMenu($event, tag)"
+              <span class="tab-label">{{ tag.title }}</span>
+              <el-icon
+                v-if="!tag.meta?.affix"
+                class="tab-close"
+                @click.stop="closeTag(tag)"
               >
-                <span class="tab-label">{{ tag.title }}</span>
-                <el-icon
-                  v-if="!tag.meta?.affix"
-                  class="tab-close"
-                  @click.stop="closeTag(tag)"
-                >
-                  <Close />
-                </el-icon>
-              </div>
+                <Close />
+              </el-icon>
             </template>
           </el-tab-pane>
         </el-tabs>
         <el-dropdown
-          :visible="ctxMenuVisible"
-          :hide-on-click="false"
-          :show-timeout="0"
+          ref="ctxDropdownRef"
+          trigger="contextmenu"
+          placement="bottom-start"
           popper-class="ctx-menu-popper"
-          trigger="manual"
-          @click.stop
+          @command="(cmd: string) => handleCtxCommand(cmd)"
         >
-          <div
-            class="ctx-menu-anchor"
+          <button
+            ref="anchorBtnRef"
+            class="ctx-menu-btn"
             :style="{ left: ctxMenuX + 'px', top: ctxMenuY + 'px' }"
           />
           <template #dropdown>
-            <el-dropdown-menu @click="closeCtxMenu">
+            <el-dropdown-menu>
               <el-dropdown-item
+                command="close-current"
                 :disabled="ctxMenuTag?.meta?.affix"
-                @click="ctxCloseCurrent"
-                >关闭当前页</el-dropdown-item
+                >关闭</el-dropdown-item
               >
-              <el-dropdown-item @click="ctxCloseOther"
+              <el-dropdown-item command="close-other"
                 >关闭其他页</el-dropdown-item
               >
-              <el-dropdown-item @click="ctxCloseRight"
+              <el-dropdown-item command="close-right"
                 >关闭右边页</el-dropdown-item
               >
-              <el-dropdown-item divided @click="ctxCloseAll"
+              <el-dropdown-item divided command="close-all"
                 >关闭所有页</el-dropdown-item
               >
             </el-dropdown-menu>
@@ -429,21 +449,18 @@ function handleCommand(cmd: string) {
   flex: 1;
   min-height: 0;
 }
-.layout-tabs .tab-label-wrap {
-  display: inline-flex;
-  align-items: center;
-  cursor: pointer;
-  user-select: none;
-}
-.tab-label {
+.layout-tabs .tab-label {
   margin-right: 4px;
 }
-.ctx-menu-anchor {
+.ctx-menu-btn {
   position: fixed;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  z-index: 9999;
+  width: 1px;
+  height: 1px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  opacity: 0;
+  overflow: hidden;
 }
 :deep(.ctx-menu-popper) {
   z-index: 9999;

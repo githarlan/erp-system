@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, markRaw } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete } from '@element-plus/icons-vue'
+import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
+import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
+import { Delete, Loading } from '@element-plus/icons-vue'
 import {
   getStocktakeList,
   getStocktakeShow,
@@ -14,20 +14,14 @@ import {
 } from '@/api/inventory'
 import { materialList } from '@/api/basic'
 import type { TagMap } from '@/types/common/global'
+import type { StocktakeItem } from '@/types/inventory/stocktake'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
+import { useTableWidth } from '@/composables/useTableWidth'
 
 defineOptions({ name: 'InvStocktake' })
 
-interface StocktakeItem {
-  id?: number
-  material_id: number
-  material_name?: string
-  system_qty: number
-  actual_qty: number
-  diff_qty?: number
-  unit_price: number
-  diff_amount?: number
-}
-
+const tableWidth = useTableWidth()
 const list = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -37,7 +31,19 @@ const dialogTitle = ref('')
 const dialogType = ref<'create' | 'edit'>('create')
 
 const materialOptions = ref<any[]>([])
+const materialPage = ref(1)
+const materialPageSize = 50
+const materialHasMore = ref(true)
+const materialLoading = ref(false)
+const materialAppending = ref(false)
 const stockMap = ref<Record<number, number>>({}) // material_id -> qty
+
+const materialV2Options = computed(() =>
+  materialOptions.value.map((m) => ({
+    value: m.id,
+    label: m.code ? `${m.code} - ${m.name}` : m.name
+  }))
+)
 
 const query = reactive({
   keyword: '',
@@ -123,17 +129,62 @@ function onMaterialChange(idx: number) {
   }
 }
 
-async function loadMaterials() {
+async function loadMaterial(keyword = '', append = false) {
+  if (materialLoading.value || materialAppending.value) return
+  if (!append) {
+    materialPage.value = 1
+    materialOptions.value = []
+    materialHasMore.value = true
+    materialLoading.value = true
+  } else {
+    materialAppending.value = true
+  }
+  if (!materialHasMore.value) {
+    materialLoading.value = false
+    materialAppending.value = false
+    return
+  }
   try {
     const data: any = await materialList({
-      page: 1,
-      page_size: 9999,
+      keyword,
+      page: materialPage.value,
+      page_size: materialPageSize,
       status: 1
     })
-    materialOptions.value = data?.list || data?.records || data || []
+    const pageData: any[] = data?.list || data?.records || data || []
+    materialOptions.value = append
+      ? [...materialOptions.value, ...pageData]
+      : pageData
+    materialHasMore.value =
+      materialPage.value * materialPageSize < (data?.total || 0)
+    materialPage.value++
   } catch {
-    materialOptions.value = []
+    materialOptions.value = append ? materialOptions.value : []
+    materialHasMore.value = false
+  } finally {
+    materialLoading.value = false
+    materialAppending.value = false
   }
+}
+
+function onMaterialRemoteSearch(query: string) {
+  loadMaterial(query, false)
+}
+
+function onMaterialEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.material-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadMaterial('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.material-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
 }
 
 async function loadStockMap() {
@@ -175,6 +226,7 @@ function openCreate() {
   dialogTitle.value = '新增库存盘点'
   resetForm()
   addItem()
+  loadMaterial('')
   dialogVisible.value = true
 }
 
@@ -306,8 +358,124 @@ function canCancel(row: any) {
   return row.status === 'pending'
 }
 
+const tableColumns = computed<any[]>(() => [
+  {
+    key: 'stocktake_no',
+    dataKey: 'stocktake_no',
+    title: '盘点单号',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'stocktake_date',
+    dataKey: 'stocktake_date',
+    title: '盘点日期',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(
+        ElTag,
+        { type: statusMap[rowData.status]?.type || 'info' },
+        () => statusMap[rowData.status]?.label || rowData.status
+      )
+  },
+  {
+    key: 'remark',
+    dataKey: 'remark',
+    title: '备注',
+    width: 160,
+    resizable: true
+  },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 170,
+    resizable: true
+  },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 280,
+    fixed: 'right',
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'primary',
+            disabled: !canEdit(rowData),
+            onClick: () => openEdit(rowData)
+          },
+          () => '编辑'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'danger',
+            disabled: !canDelete(rowData),
+            onClick: () => handleDelete(rowData)
+          },
+          () => '删除'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'success',
+            disabled: !canConfirm(rowData),
+            onClick: () => handleConfirm(rowData)
+          },
+          () => '确认'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'warning',
+            disabled: !canCancel(rowData),
+            onClick: () => handleCancel(rowData)
+          },
+          () => '作废'
+        )
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'stocktake_no', label: '盘点单号' },
+  { prop: 'stocktake_date', label: '盘点日期' },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => statusMap[v]?.label || v
+  },
+  { prop: 'remark', label: '备注' },
+  { prop: 'create_time', label: '创建时间' }
+]
+
+async function exportExcel() {
+  const params: any = { page: 1, page_size: 99999 }
+  if (query.keyword) params.keyword = query.keyword
+  if (query.status) params.status = query.status
+  const data: any = await getStocktakeList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '库存盘点')
+  ElMessage.success('导出成功')
+}
+
 onMounted(async () => {
-  loadMaterials()
   await loadStockMap()
   loadList()
 })
@@ -344,56 +512,17 @@ onMounted(async () => {
 
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新增</el-button>
+      <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="stocktake_no" label="盘点单号" width="180" />
-      <el-table-column prop="stocktake_date" label="盘点日期" width="120" />
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="statusMap[row.status]?.type || 'info'">
-            {{ statusMap[row.status]?.label || row.status }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="remark" label="备注" show-overflow-tooltip />
-      <el-table-column prop="create_time" label="创建时间" width="170" />
-      <el-table-column label="操作" fixed="right" width="280">
-        <template #default="{ row }">
-          <el-button
-            plain
-            size="small"
-            @click="openEdit(row)"
-            :disabled="!canEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="danger"
-            @click="handleDelete(row)"
-            :disabled="!canDelete(row)"
-            >删除</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="success"
-            @click="handleConfirm(row)"
-            :disabled="!canConfirm(row)"
-            >确认</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="warning"
-            @click="handleCancel(row)"
-            :disabled="!canCancel(row)"
-            >作废</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"
@@ -437,20 +566,53 @@ onMounted(async () => {
             <el-table :data="form.items" border size="small">
               <el-table-column label="物料" min-width="180">
                 <template #default="{ $index }">
-                  <el-select
+                  <el-select-v2
                     v-model="form.items[$index].material_id"
+                    :options="materialV2Options"
                     filterable
+                    remote
+                    remote-show-suffix
+                    clearable
+                    :loading="materialLoading"
+                    popper-class="material-select-v2-popper"
                     placeholder="请选择物料"
                     style="width: 100%"
+                    @remote-method="onMaterialRemoteSearch"
+                    @end-reached="onMaterialEndReached"
                     @change="onMaterialChange($index)"
                   >
-                    <el-option
-                      v-for="m in materialOptions"
-                      :key="m.id"
-                      :label="m.code ? `${m.code} - ${m.name}` : m.name"
-                      :value="m.id"
-                    />
-                  </el-select>
+                    <template #footer>
+                      <div
+                        v-if="materialAppending"
+                        style="
+                          padding: 8px 0;
+                          text-align: center;
+                          color: #909399;
+                          font-size: 13px;
+                        "
+                      >
+                        <el-icon
+                          class="is-loading"
+                          style="vertical-align: middle"
+                          ><Loading
+                        /></el-icon>
+                        <span style="margin-left: 6px">加载中...</span>
+                      </div>
+                      <div
+                        v-else-if="
+                          !materialHasMore && materialOptions.length > 0
+                        "
+                        style="
+                          padding: 8px 0;
+                          text-align: center;
+                          color: #c0c4cc;
+                          font-size: 13px;
+                        "
+                      >
+                        没有更多了
+                      </div>
+                    </template>
+                  </el-select-v2>
                 </template>
               </el-table-column>
               <el-table-column label="系统数量" width="110">
@@ -571,5 +733,8 @@ onMounted(async () => {
   .el-message-box__container {
     gap: 8px;
   }
+}
+.material-select-v2-popper {
+  z-index: 3000 !important;
 }
 </style>

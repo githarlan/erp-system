@@ -11,3 +11,11 @@ export type TagView = {
   /** 路由元信息 */
   meta: Record<string, unknown>
 }
+
+/** 标签页 Store 状态 */
+export type TagsState = {
+  /** 已打开的标签页列表 */
+  visitedViews: TagView[]
+  /** keep-alive 缓存的组件名数组 */
+  cachedViews: string[]
+}

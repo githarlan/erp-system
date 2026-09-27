@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, markRaw } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ref, reactive, computed, onMounted, markRaw, h } from 'vue'
+import { ElMessage, ElMessageBox, ElButton } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import { getStockList, adjustStock } from '@/api/inventory'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
+import { useTableWidth } from '@/composables/useTableWidth'
 
 defineOptions({ name: 'InvStock' })
 
+const tableWidth = useTableWidth()
 const list = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -72,8 +76,8 @@ async function submitAdjust() {
         form.qty > 0
           ? `将入库 ${form.qty}`
           : form.qty < 0
-          ? `将出库 ${Math.abs(form.qty)}`
-          : ''
+            ? `将出库 ${Math.abs(form.qty)}`
+            : ''
       }`,
       '提示',
       {
@@ -95,6 +99,117 @@ async function submitAdjust() {
   } finally {
     saving.value = false
   }
+}
+
+const tableColumns = computed<any[]>(() => [
+  {
+    key: 'material_code',
+    dataKey: 'material_code',
+    title: '物料编码',
+    width: 140,
+    resizable: true
+  },
+  {
+    key: 'material_name',
+    dataKey: 'material_name',
+    title: '物料名称',
+    width: 180,
+    resizable: true
+  },
+  { key: 'spec', dataKey: 'spec', title: '规格', width: 140, resizable: true },
+  { key: 'unit', dataKey: 'unit', title: '单位', width: 80, resizable: true },
+  {
+    key: 'qty',
+    dataKey: 'qty',
+    title: '当前库存',
+    width: 110,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(
+        'span',
+        { style: (rowData.qty ?? 0) <= 0 ? { color: '#f56c6c' } : {} },
+        parseFloat(rowData.qty ?? 0).toFixed(2)
+      )
+  },
+  {
+    key: 'cost_price',
+    dataKey: 'cost_price',
+    title: '成本价',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.cost_price ?? 0).toFixed(2))
+  },
+  {
+    key: 'stock_amount',
+    dataKey: 'stock_amount',
+    title: '库存金额',
+    width: 110,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(
+        'span',
+        parseFloat(
+          rowData.stock_amount ?? (rowData.qty || 0) * (rowData.cost_price || 0)
+        ).toFixed(2)
+      )
+  },
+  {
+    key: 'update_time',
+    dataKey: 'update_time',
+    title: '最后更新时间',
+    width: 170,
+    resizable: true
+  },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 120,
+    fixed: 'right',
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(
+          ElButton,
+          { link: true, type: 'warning', onClick: () => openAdjust(rowData) },
+          () => '调整库存'
+        )
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'material_code', label: '物料编码' },
+  { prop: 'material_name', label: '物料名称' },
+  { prop: 'spec', label: '规格' },
+  { prop: 'unit', label: '单位' },
+  {
+    prop: 'qty',
+    label: '当前库存',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'cost_price',
+    label: '成本价',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'stock_amount',
+    label: '库存金额',
+    formatter: (r, v) =>
+      parseFloat(v ?? (r.qty || 0) * (r.cost_price || 0)).toFixed(2)
+  },
+  { prop: 'update_time', label: '最后更新时间' }
+]
+
+async function exportExcel() {
+  const params: any = { page: 1, page_size: 99999 }
+  if (query.keyword) params.keyword = query.keyword
+  const data: any = await getStockList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '库存列表')
+  ElMessage.success('导出成功')
 }
 
 onMounted(() => {
@@ -119,35 +234,18 @@ onMounted(() => {
       </el-form-item>
     </el-form>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="material_code" label="物料编码" width="140" />
-      <el-table-column prop="material_name" label="物料名称" />
-      <el-table-column prop="spec" label="规格" width="140" />
-      <el-table-column prop="unit" label="单位" width="80" />
-      <el-table-column label="当前库存" width="110">
-        <template #default="{ row }">
-          <span :style="{ color: (row.qty ?? 0) <= 0 ? '#f56c6c' : '' }">
-            {{ parseFloat(row.qty ?? 0).toFixed(2) }}
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column label="成本价" width="100">
-        <template #default="{ row }">
-          {{ parseFloat(row.cost_price ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="库存金额" width="110">
-        <template #default="{ row }">
-          {{ parseFloat(row.stock_amount ?? ((row.qty || 0) * (row.cost_price || 0))).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="update_time" label="最后更新时间" width="170" />
-      <el-table-column label="操作" fixed="right" width="120">
-        <template #default="{ row }">
-          <el-button plain size="small" type="warning" @click="openAdjust(row)">调整库存</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="toolbar">
+      <el-button @click="exportExcel">导出</el-button>
+    </div>
+
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"
@@ -192,7 +290,9 @@ onMounted(() => {
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submitAdjust">确定</el-button>
+        <el-button type="primary" :loading="saving" @click="submitAdjust"
+          >确定</el-button
+        >
       </template>
     </el-dialog>
   </div>
@@ -203,6 +303,11 @@ onMounted(() => {
   background: #fff;
   padding: 16px;
   border-radius: 6px;
+  .toolbar {
+    margin: 12px 0;
+    display: flex;
+    gap: 8px;
+  }
 }
 </style>
 

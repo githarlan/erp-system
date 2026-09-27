@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, h } from 'vue'
+import { ElMessage, ElTag } from 'element-plus'
 import { getFlowList } from '@/api/inventory'
 import type { TagMap } from '@/types/common/global'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
+import { useTableWidth } from '@/composables/useTableWidth'
 
 defineOptions({ name: 'InvStockFlow' })
 
+const tableWidth = useTableWidth()
 const list = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -50,6 +55,145 @@ async function loadList() {
   }
 }
 
+const tableColumns = computed<any[]>(() => [
+  { key: 'create_time', dataKey: 'create_time', title: '时间', width: 170, resizable: true },
+  {
+    key: 'flow_type',
+    dataKey: 'flow_type',
+    title: '流水类型',
+    width: 110,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(
+        ElTag,
+        { type: flowTypeMap[rowData.flow_type]?.type || 'info' },
+        () => flowTypeMap[rowData.flow_type]?.label || rowData.flow_type
+      )
+  },
+  { key: 'biz_no', dataKey: 'biz_no', title: '业务单据号', width: 180, resizable: true },
+  {
+    key: 'material_code',
+    dataKey: 'material_code',
+    title: '物料编码',
+    width: 140,
+    resizable: true
+  },
+  {
+    key: 'material_name',
+    dataKey: 'material_name',
+    title: '物料名称',
+    width: 160,
+    resizable: true
+  },
+  {
+    key: 'change_qty',
+    dataKey: 'change_qty',
+    title: '变动数量',
+    width: 110,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(
+        'span',
+        {
+          style: {
+            color: (rowData.change_qty ?? 0) >= 0 ? '#67c23a' : '#f56c6c'
+          }
+        },
+        `${(rowData.change_qty ?? 0) >= 0 ? '+' : ''}${parseFloat(
+          rowData.change_qty ?? 0
+        ).toFixed(2)}`
+      )
+  },
+  {
+    key: 'before_qty',
+    dataKey: 'before_qty',
+    title: '变动前',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.before_qty ?? 0).toFixed(2))
+  },
+  {
+    key: 'after_qty',
+    dataKey: 'after_qty',
+    title: '变动后',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.after_qty ?? 0).toFixed(2))
+  },
+  {
+    key: 'price',
+    dataKey: 'price',
+    title: '单价',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.price ?? 0).toFixed(2))
+  },
+  {
+    key: 'amount',
+    dataKey: 'amount',
+    title: '金额',
+    width: 110,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.amount ?? 0).toFixed(2))
+  },
+  { key: 'remark', dataKey: 'remark', title: '备注', width: 160, resizable: true }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'create_time', label: '时间' },
+  {
+    prop: 'flow_type',
+    label: '流水类型',
+    formatter: (_r, v) => flowTypeMap[v]?.label || v
+  },
+  { prop: 'biz_no', label: '业务单据号' },
+  { prop: 'material_code', label: '物料编码' },
+  { prop: 'material_name', label: '物料名称' },
+  {
+    prop: 'change_qty',
+    label: '变动数量',
+    formatter: (_r, v) => {
+      const n = parseFloat(v ?? 0)
+      return `${n >= 0 ? '+' : ''}${n.toFixed(2)}`
+    }
+  },
+  {
+    prop: 'before_qty',
+    label: '变动前',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'after_qty',
+    label: '变动后',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'price',
+    label: '单价',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'amount',
+    label: '金额',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  { prop: 'remark', label: '备注' }
+]
+
+async function exportExcel() {
+  const params: any = { page: 1, page_size: 99999 }
+  if (query.keyword) params.keyword = query.keyword
+  if (query.flow_type) params.flow_type = query.flow_type
+  const data: any = await getFlowList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '库存流水')
+  ElMessage.success('导出成功')
+}
+
 onMounted(() => {
   loadList()
 })
@@ -87,52 +231,18 @@ onMounted(() => {
       </el-form-item>
     </el-form>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="create_time" label="时间" width="170" />
-      <el-table-column label="流水类型" width="110">
-        <template #default="{ row }">
-          <el-tag :type="flowTypeMap[row.flow_type]?.type || 'info'">
-            {{ flowTypeMap[row.flow_type]?.label || row.flow_type }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="biz_no" label="业务单据号" width="180" />
-      <el-table-column prop="material_code" label="物料编码" width="140" />
-      <el-table-column prop="material_name" label="物料名称" />
-      <el-table-column label="变动数量" width="110">
-        <template #default="{ row }">
-          <span
-            :style="{
-              color: (row.change_qty ?? 0) >= 0 ? '#67c23a' : '#f56c6c'
-            }"
-          >
-            {{ (row.change_qty ?? 0) >= 0 ? '+' : ''
-            }}{{ parseFloat(row.change_qty ?? 0).toFixed(2) }}
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column label="变动前" width="100">
-        <template #default="{ row }">
-          {{ parseFloat(row.before_qty ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="变动后" width="100">
-        <template #default="{ row }">
-          {{ parseFloat(row.after_qty ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="单价" width="100">
-        <template #default="{ row }">
-          {{ parseFloat(row.price ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="金额" width="110">
-        <template #default="{ row }">
-          {{ parseFloat(row.amount ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="remark" label="备注" show-overflow-tooltip />
-    </el-table>
+    <div class="toolbar">
+      <el-button @click="exportExcel">导出</el-button>
+    </div>
+
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"
@@ -152,5 +262,10 @@ onMounted(() => {
   background: #fff;
   padding: 16px;
   border-radius: 6px;
+  .toolbar {
+    margin: 12px 0;
+    display: flex;
+    gap: 8px;
+  }
 }
 </style>

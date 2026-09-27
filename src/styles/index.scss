@@ -1,0 +1,71 @@
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.page-container {
+  .el-pagination {
+    display: flex;
+  }
+}
+
+.fade-transform-enter-active,
+.fade-transform-leave-active {
+  transition: all 0.2s;
+}
+
+.fade-transform-enter-from {
+  opacity: 0;
+  transform: translateX(-20px);
+}
+
+.fade-transform-leave-to {
+  opacity: 0;
+  transform: translateX(20px);
+}
+
+/* ========== el-table-v2 全局样式 ========== */
+.el-table-v2 {
+  border: 1px solid #ebeef5;
+}
+
+.el-table-v2 .el-table-v2__row-cell {
+  border-right: 1px solid #ebeef5;
+  border-bottom: 1px solid #ebeef5;
+}
+
+.el-table-v2 .el-table-v2__header-cell {
+  border-right: 1px solid #ebeef5;
+  border-bottom: 1px solid #ebeef5;
+  background-color: #f5f7fa;
+  font-weight: 600;
+}
+
+/* 表格操作列按钮 */
+.table-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.table-actions .el-button {
+  font-size: 14px;
+  padding: 0 4px;
+}
+
+/* el-select-v2 在弹窗中使用，提高 popper 层级 */
+.material-select-v2-popper {
+  z-index: 3000 !important;
+}

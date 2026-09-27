@@ -5,9 +5,10 @@ import {
   computed,
   onMounted,
   onBeforeUnmount,
-  markRaw
+  markRaw,
+  h
 } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import {
   accountList,
@@ -24,11 +25,15 @@ import type {
   AccountUpdateParams
 } from '@/types/basic/account'
 import { usePermission } from '@/composables/usePermission'
+import { useTableWidth } from '@/composables/useTableWidth'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
 
 defineOptions({ name: 'BasicAccount' })
 
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
+const tableWidth = useTableWidth()
 
 const CACHE_KEY = 'page:basic:account:query'
 
@@ -190,8 +195,98 @@ async function handleDelete(row: any) {
   }
 }
 
-function exportExcel() {
-  ElMessage.info('导出功能待实现')
+const tableColumns = computed<any[]>(() => [
+  { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
+  { key: 'code', dataKey: 'code', title: '账户编码', width: 140, resizable: true },
+  { key: 'name', dataKey: 'name', title: '账户名称', width: 160, resizable: true },
+  {
+    key: 'type',
+    dataKey: 'type',
+    title: '类型',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElTag, () =>
+        rowData.type === 'bank'
+          ? '银行账户'
+          : rowData.type === 'cash'
+            ? '现金账户'
+            : '其他'
+      )
+  },
+  { key: 'bank_name', dataKey: 'bank_name', title: '开户行', width: 140, resizable: true },
+  {
+    key: 'bank_account',
+    dataKey: 'bank_account',
+    title: '银行账号',
+    width: 160,
+    resizable: true
+  },
+  { key: 'holder', dataKey: 'holder', title: '开户人', width: 120, resizable: true },
+  { key: 'currency', dataKey: 'currency', title: '币种', width: 80, resizable: true },
+  {
+    key: 'opening_balance',
+    dataKey: 'opening_balance',
+    title: '期初余额',
+    width: 120,
+    resizable: true
+  },
+  { key: 'balance', dataKey: 'balance', title: '当前余额', width: 120, resizable: true },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 90,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElTag, { type: rowData.status === 1 ? 'success' : 'danger' }, () =>
+        rowData.status === 1 ? '启用' : '禁用'
+      )
+  },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 180,
+    fixed: 'right',
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(ElButton, { link: true, type: 'primary', disabled: !canEdit.value, onClick: () => openEdit(rowData) }, () => '编辑'),
+        h(ElButton, { link: true, type: 'danger', disabled: !canEdit.value, onClick: () => handleDelete(rowData) }, () => '删除')
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'id', label: 'ID' },
+  { prop: 'code', label: '账户编码' },
+  { prop: 'name', label: '账户名称' },
+  {
+    prop: 'type',
+    label: '类型',
+    formatter: (_r, v) =>
+      v === 'bank' ? '银行账户' : v === 'cash' ? '现金账户' : '其他'
+  },
+  { prop: 'bank_name', label: '开户行' },
+  { prop: 'bank_account', label: '银行账号' },
+  { prop: 'holder', label: '开户人' },
+  { prop: 'currency', label: '币种' },
+  { prop: 'opening_balance', label: '期初余额' },
+  { prop: 'balance', label: '当前余额' },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => (v === 1 ? '启用' : '禁用')
+  }
+]
+
+async function exportExcel() {
+  const params = { ...query, page: 1, page_size: 99999 }
+  const data: any = await accountList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '结算账户')
+  ElMessage.success('导出成功')
 }
 
 function saveCache() {
@@ -265,55 +360,14 @@ onBeforeUnmount(() => {
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="code" label="账户编码" width="140" />
-      <el-table-column prop="name" label="账户名称" />
-      <el-table-column label="类型" width="100">
-        <template #default="{ row }">
-          <el-tag>
-            {{
-              row.type === 'bank'
-                ? '银行账户'
-                : row.type === 'cash'
-                  ? '现金账户'
-                  : '其他'
-            }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="bank_name" label="开户行" width="140" />
-      <el-table-column prop="bank_account" label="银行账号" width="160" />
-      <el-table-column prop="holder" label="开户人" width="120" />
-      <el-table-column prop="currency" label="币种" width="80" />
-      <el-table-column prop="opening_balance" label="期初余额" width="120" />
-      <el-table-column prop="balance" label="当前余额" width="120" />
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
-            {{ row.status === 1 ? '启用' : '禁用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" fixed="right" width="180">
-        <template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            :disabled="!canEdit"
-            @click="openEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            link
-            type="danger"
-            :disabled="!canEdit"
-            @click="handleDelete(row)"
-            >删除</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"

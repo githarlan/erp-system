@@ -44,6 +44,8 @@ export type SupplierItem = {
 
 /** 供应商查询参数 */
 export type SupplierListParams = {
+  /** 关键词（编码/名称模糊匹配） */
+  keyword?: string
   /** 供应商编码 */
   code?: string
   /** 供应商名称 */

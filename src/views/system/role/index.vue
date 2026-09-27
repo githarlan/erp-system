@@ -5,9 +5,10 @@ import {
   computed,
   onMounted,
   onBeforeUnmount,
-  markRaw
+  markRaw,
+  h
 } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import {
   roleList,
@@ -25,11 +26,15 @@ import type {
 } from '@/types/system/role'
 import type { MenuItem } from '@/types/system/menu'
 import { usePermission } from '@/composables/usePermission'
+import { useTableWidth } from '@/composables/useTableWidth'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
 
 defineOptions({ name: 'SystemRole' })
 
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
+const tableWidth = useTableWidth()
 
 const CACHE_KEY = 'page:system:role:query'
 
@@ -202,6 +207,60 @@ async function submitPerm() {
   }
 }
 
+const tableColumns = computed<any[]>(() => [
+  { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
+  { key: 'name', dataKey: 'name', title: '角色名称', width: 160, resizable: true },
+  { key: 'code', dataKey: 'code', title: '角色编码', width: 160, resizable: true },
+  { key: 'description', dataKey: 'description', title: '角色描述', width: 200, resizable: true },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElTag, { type: rowData.status === 1 ? 'success' : 'danger' }, () =>
+        rowData.status === 1 ? '启用' : '禁用'
+      )
+  },
+  { key: 'create_time', dataKey: 'create_time', title: '创建时间', width: 180, resizable: true },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 260,
+    fixed: 'right',
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(ElButton, { link: true, type: 'primary', disabled: !canEdit.value, onClick: () => openEdit(rowData) }, () => '编辑'),
+        h(ElButton, { link: true, type: 'warning', disabled: !canEdit.value, onClick: () => openPerm(rowData) }, () => '分配权限'),
+        h(ElButton, { link: true, type: 'danger', disabled: !canEdit.value, onClick: () => handleDelete(rowData) }, () => '删除')
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'id', label: 'ID' },
+  { prop: 'name', label: '角色名称' },
+  { prop: 'code', label: '角色编码' },
+  { prop: 'description', label: '角色描述' },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => (v === 1 ? '启用' : '禁用')
+  },
+  { prop: 'create_time', label: '创建时间' }
+]
+
+async function exportExcel() {
+  const params = { ...query, page: 1, page_size: 99999 }
+  const data: any = await roleList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '角色列表')
+  ElMessage.success('导出成功')
+}
+
 function saveCache() {
   try {
     sessionStorage.setItem(CACHE_KEY, JSON.stringify(query))
@@ -269,47 +328,17 @@ onBeforeUnmount(() => {
       <el-button type="primary" :disabled="!canEdit" @click="openCreate"
         >新增</el-button
       >
+      <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="name" label="角色名称" />
-      <el-table-column prop="code" label="角色编码" />
-      <el-table-column prop="description" label="角色描述" />
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
-            {{ row.status === 1 ? '启用' : '禁用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="create_time" label="创建时间" width="180" />
-      <el-table-column label="操作" fixed="right" width="260">
-        <template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            :disabled="!canEdit"
-            @click="openEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            link
-            type="warning"
-            :disabled="!canEdit"
-            @click="openPerm(row)"
-            >分配权限</el-button
-          >
-          <el-button
-            link
-            type="danger"
-            :disabled="!canEdit"
-            @click="handleDelete(row)"
-            >删除</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"

@@ -44,6 +44,8 @@ export type MaterialItem = {
 
 /** 物料档案查询参数 */
 export type MaterialListParams = {
+  /** 关键词（编码/名称模糊匹配） */
+  keyword?: string
   /** 物料编码（模糊匹配） */
   code?: string
   /** 物料名称（模糊匹配） */

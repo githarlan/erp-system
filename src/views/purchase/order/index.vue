@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, markRaw } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete } from '@element-plus/icons-vue'
+import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
+import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import { Delete, Loading } from '@element-plus/icons-vue'
 import {
   getOrderList,
   getOrderShow,
@@ -14,18 +14,14 @@ import {
 import { supplierList } from '@/api/basic'
 import { materialList } from '@/api/basic'
 import type { TagMap } from '@/types/common/global'
+import type { OrderItem } from '@/types/purchase/order'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
+import { useTableWidth } from '@/composables/useTableWidth'
 
 defineOptions({ name: 'PurchaseOrder' })
 
-interface OrderItem {
-  id?: number
-  material_id: number
-  material_name?: string
-  quantity: number
-  unit_price: number
-  amount?: number
-}
-
+const tableWidth = useTableWidth()
 const list = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -36,6 +32,18 @@ const dialogType = ref<'create' | 'edit'>('create')
 
 const supplierOptions = ref<any[]>([])
 const materialOptions = ref<any[]>([])
+const materialPage = ref(1)
+const materialPageSize = 50
+const materialHasMore = ref(true)
+const materialLoading = ref(false)
+const materialAppending = ref(false) // 滚动加载更多时的 loading（不触发 el-select-v2 清空列表）
+
+const materialV2Options = computed(() =>
+  materialOptions.value.map((m) => ({
+    value: m.id,
+    label: m.code ? `${m.code} - ${m.name}` : m.name
+  }))
+)
 
 const query = reactive({
   keyword: '',
@@ -99,7 +107,12 @@ const totalAmount = computed(() => {
 })
 
 function addItem() {
-  form.items.push({ material_id: 0, quantity: 0, unit_price: 0, amount: 0 })
+  form.items.push({
+    material_id: undefined,
+    quantity: 0,
+    unit_price: 0,
+    amount: 0
+  })
 }
 
 function removeItem(idx: number) {
@@ -132,17 +145,67 @@ async function loadSuppliers() {
   }
 }
 
-async function loadMaterials() {
+async function loadMaterials(keyword = '', append = false) {
+  if (materialLoading.value || materialAppending.value) return
+  if (!append) {
+    materialPage.value = 1
+    materialOptions.value = []
+    materialHasMore.value = true
+    // 仅首次加载/搜索时显示 loading（会清空下拉列表）
+    materialLoading.value = true
+  } else {
+    // 滚动追加时用独立的 appending 标记，避免 el-select-v2 清空列表
+    materialAppending.value = true
+  }
+  if (!materialHasMore.value) {
+    materialLoading.value = false
+    materialAppending.value = false
+    return
+  }
   try {
     const data: any = await materialList({
-      page: 1,
-      page_size: 9999,
+      keyword,
+      page: materialPage.value,
+      page_size: materialPageSize,
       status: 1
     })
-    materialOptions.value = data?.list || data?.records || data || []
+    const pageData: any[] = data?.list || data?.records || data || []
+    materialOptions.value = append
+      ? [...materialOptions.value, ...pageData]
+      : pageData
+    const total = data?.total || 0
+    materialHasMore.value = materialPage.value * materialPageSize < total
+    materialPage.value++
   } catch {
-    materialOptions.value = []
+    materialOptions.value = append ? materialOptions.value : []
+    materialHasMore.value = false
+  } finally {
+    materialLoading.value = false
+    materialAppending.value = false
   }
+}
+
+function onMaterialRemoteSearch(query: string) {
+  loadMaterials(query, false)
+}
+
+// el-select-v2 原生 end-reached 事件，滚动到底部时触发（direction: 'bottom'）
+function onMaterialEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  // 保存当前滚动位置（el-select-v2 内部会在 options 变化时 resetScrollTop，需要恢复）
+  const scrollEl = document.querySelector(
+    '.material-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadMaterials('', true).then(() => {
+    // 等 el-select-v2 内部的 resetScrollTop 执行完后，恢复滚动位置
+    nextTick(() => {
+      const el = document.querySelector(
+        '.material-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
 }
 
 async function loadList() {
@@ -169,6 +232,7 @@ function openCreate() {
   resetForm()
   addItem()
   dialogVisible.value = true
+  loadMaterials('')
 }
 
 async function openEdit(row: any) {
@@ -203,6 +267,7 @@ async function openEdit(row: any) {
     addItem()
   }
   dialogVisible.value = true
+  loadMaterials('')
 }
 
 async function submitForm() {
@@ -298,9 +363,139 @@ function canCancel(row: any) {
   return row.status === 'confirmed' || row.status === 'partial'
 }
 
+const tableColumns = computed<any[]>(() => [
+  { key: 'order_no', dataKey: 'order_no', title: '单号', width: 180 },
+  {
+    key: 'supplier_name',
+    dataKey: 'supplier_name',
+    title: '供应商',
+    width: 160
+  },
+  { key: 'order_date', dataKey: 'order_date', title: '订单日期', width: 120 },
+  {
+    key: 'expected_date',
+    dataKey: 'expected_date',
+    title: '预计到货',
+    width: 120
+  },
+  {
+    key: 'total_amount',
+    dataKey: 'total_amount',
+    title: '总金额',
+    width: 110,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.total_amount ?? 0).toFixed(2))
+  },
+  {
+    key: 'received_amount',
+    dataKey: 'received_amount',
+    title: '已到货金额',
+    width: 120,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.received_amount ?? 0).toFixed(2))
+  },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 100,
+    cellRenderer: ({ rowData }: any) =>
+      h(
+        ElTag,
+        { type: statusMap[rowData.status]?.type || 'info' },
+        () => statusMap[rowData.status]?.label || rowData.status
+      )
+  },
+  { key: 'remark', dataKey: 'remark', title: '备注', width: 160 },
+  { key: 'create_time', dataKey: 'create_time', title: '创建时间', width: 170 },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 280,
+    fixed: 'right',
+    cellRenderer: ({ rowData }: any) =>
+      h('div', [
+        h(
+          'button',
+          {
+            class: 'el-link el-link--default is-underline',
+            style: canEdit(rowData) ? '' : 'opacity:0.5;pointer-events:none',
+            onClick: () => openEdit(rowData)
+          },
+          '编辑'
+        ),
+        h('span', { style: 'margin:0 4px' }),
+        h(
+          'button',
+          {
+            class: 'el-link el-link--danger is-underline',
+            style: canDelete(rowData) ? '' : 'opacity:0.5;pointer-events:none',
+            onClick: () => handleDelete(rowData)
+          },
+          '删除'
+        ),
+        h('span', { style: 'margin:0 4px' }),
+        h(
+          'button',
+          {
+            class: 'el-link el-link--success is-underline',
+            style: canConfirm(rowData) ? '' : 'opacity:0.5;pointer-events:none',
+            onClick: () => handleConfirm(rowData)
+          },
+          '审核'
+        ),
+        h('span', { style: 'margin:0 4px' }),
+        h(
+          'button',
+          {
+            class: 'el-link el-link--warning is-underline',
+            style: canCancel(rowData) ? '' : 'opacity:0.5;pointer-events:none',
+            onClick: () => handleCancel(rowData)
+          },
+          '作废'
+        )
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'order_no', label: '单号' },
+  { prop: 'supplier_name', label: '供应商' },
+  { prop: 'order_date', label: '订单日期' },
+  { prop: 'expected_date', label: '预计到货' },
+  {
+    prop: 'total_amount',
+    label: '总金额',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'received_amount',
+    label: '已到货金额',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => statusMap[v]?.label || v
+  },
+  { prop: 'remark', label: '备注' },
+  { prop: 'create_time', label: '创建时间' }
+]
+
+async function exportExcel() {
+  const params: any = { page: 1, page_size: 99999 }
+  if (query.keyword) params.keyword = query.keyword
+  if (query.status) params.status = query.status
+  if (query.supplier_id) params.supplier_id = query.supplier_id
+  const data: any = await getOrderList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '采购订单')
+  ElMessage.success('导出成功')
+}
+
 onMounted(() => {
   loadSuppliers()
-  loadMaterials()
   loadList()
 })
 </script>
@@ -338,68 +533,17 @@ onMounted(() => {
 
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新增</el-button>
+      <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="order_no" label="单号" width="180" />
-      <el-table-column prop="supplier_name" label="供应商" width="160" />
-      <el-table-column prop="order_date" label="订单日期" width="120" />
-      <el-table-column prop="expected_date" label="预计到货" width="120" />
-      <el-table-column label="总金额" width="110">
-        <template #default="{ row }">
-          {{ parseFloat(row.total_amount ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="已到货金额" width="120">
-        <template #default="{ row }">
-          {{ parseFloat(row.received_amount ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="statusMap[row.status]?.type || 'info'">
-            {{ statusMap[row.status]?.label || row.status }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="remark" label="备注" show-overflow-tooltip />
-      <el-table-column prop="create_time" label="创建时间" width="170" />
-      <el-table-column label="操作" fixed="right" width="280">
-        <template #default="{ row }">
-          <el-button
-            plain
-            size="small"
-            @click="openEdit(row)"
-            :disabled="!canEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="danger"
-            @click="handleDelete(row)"
-            :disabled="!canDelete(row)"
-            >删除</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="success"
-            @click="handleConfirm(row)"
-            :disabled="!canConfirm(row)"
-            >审核</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="warning"
-            @click="handleCancel(row)"
-            :disabled="!canCancel(row)"
-            >作废</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"
@@ -469,22 +613,56 @@ onMounted(() => {
         <el-form-item label="明细列表">
           <div style="width: 100%">
             <el-table :data="form.items" border size="small">
-              <el-table-column label="物料" min-width="180">
+              <el-table-column label="物料" min-width="200">
                 <template #default="{ $index }">
-                  <el-select
+                  <el-select-v2
                     v-model="form.items[$index].material_id"
+                    :options="materialV2Options"
                     filterable
-                    placeholder="请选择物料"
+                    remote
+                    remote-show-suffix
+                    clearable
+                    :loading="materialLoading"
+                    popper-class="material-select-v2-popper"
+                    placeholder="请输入物料编码/名称搜索"
                     style="width: 100%"
                     @change="onMaterialChange($index)"
+                    @remote-method="onMaterialRemoteSearch"
+                    @end-reached="onMaterialEndReached"
                   >
-                    <el-option
-                      v-for="m in materialOptions"
-                      :key="m.id"
-                      :label="m.code ? `${m.code} - ${m.name}` : m.name"
-                      :value="m.id"
-                    />
-                  </el-select>
+                    <template #footer>
+                      <div
+                        v-if="materialAppending"
+                        style="
+                          padding: 8px 0;
+                          text-align: center;
+                          color: #909399;
+                          font-size: 13px;
+                        "
+                      >
+                        <el-icon
+                          class="is-loading"
+                          style="vertical-align: middle"
+                        >
+                          <Loading />
+                        </el-icon>
+                        <span style="margin-left: 6px">加载中...</span>
+                      </div>
+                      <div
+                        v-else-if="
+                          !materialHasMore && materialOptions.length > 0
+                        "
+                        style="
+                          padding: 8px 0;
+                          text-align: center;
+                          color: #c0c4cc;
+                          font-size: 13px;
+                        "
+                      >
+                        没有更多了
+                      </div>
+                    </template>
+                  </el-select-v2>
                 </template>
               </el-table-column>
               <el-table-column label="数量" width="120">

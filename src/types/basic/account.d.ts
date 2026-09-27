@@ -57,6 +57,8 @@ export type AccountItem = {
 
 /** 结算账户查询参数 */
 export type AccountListParams = {
+  /** 关键词（编码/名称模糊匹配） */
+  keyword?: string
   /** 账户编码 */
   code?: string
   /** 账户名称 */

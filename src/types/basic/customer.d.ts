@@ -48,6 +48,8 @@ export type CustomerItem = {
 
 /** 客户查询参数 */
 export type CustomerListParams = {
+  /** 关键词（编码/名称模糊匹配） */
+  keyword?: string
   /** 客户编码 */
   code?: string
   /** 客户名称 */

@@ -5,31 +5,36 @@ import {
   computed,
   onMounted,
   onBeforeUnmount,
-  markRaw
+  markRaw,
+  h,
+  nextTick
 } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
+import { Delete, Loading } from '@element-plus/icons-vue'
 import {
   userList,
   userCreate,
   userUpdate,
   userDelete,
   userResetPassword,
-  roleGetAll
+  roleList
 } from '@/api/system'
 import type {
   UserItem,
   UserFormState,
-  RoleOption,
   UserListParams
 } from '@/types/system/user'
 import { usePermission } from '@/composables/usePermission'
+import { useTableWidth } from '@/composables/useTableWidth'
 import { useUserStore } from '@/stores'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
 
 defineOptions({ name: 'SystemUser' })
 
 const { isSuperAdmin } = usePermission()
 const canEdit = computed(() => isSuperAdmin())
+const tableWidth = useTableWidth()
 const userStore = useUserStore()
 
 function isSelf(row: UserItem) {
@@ -47,7 +52,16 @@ const dialogTitle = ref('')
 const dialogType = ref<'create' | 'edit'>('create')
 const resetPwdVisible = ref(false)
 
-const roles = ref<RoleOption[]>([])
+const roleOptions = ref<any[]>([])
+const rolePage = ref(1)
+const rolePageSize = 50
+const roleHasMore = ref(true)
+const roleLoading = ref(false)
+const roleAppending = ref(false)
+
+const roleV2Options = computed(() =>
+  roleOptions.value.map((m) => ({ value: m.id, label: m.name }))
+)
 
 const query = reactive<UserListParams>({
   username: '',
@@ -102,12 +116,58 @@ function resetQuery() {
   loadList()
 }
 
-async function loadRoles() {
-  try {
-    roles.value = await roleGetAll()
-  } catch {
-    roles.value = []
+async function loadRole(keyword = '', append = false) {
+  if (roleLoading.value || roleAppending.value) return
+  if (!append) {
+    rolePage.value = 1
+    roleOptions.value = []
+    roleHasMore.value = true
+    roleLoading.value = true
+  } else {
+    roleAppending.value = true
   }
+  if (!roleHasMore.value) {
+    roleLoading.value = false
+    roleAppending.value = false
+    return
+  }
+  try {
+    const data: any = await roleList({
+      keyword,
+      page: rolePage.value,
+      page_size: rolePageSize
+    })
+    const pageData: any[] = data?.list || data?.records || data || []
+    roleOptions.value = append ? [...roleOptions.value, ...pageData] : pageData
+    roleHasMore.value = rolePage.value * rolePageSize < (data?.total || 0)
+    rolePage.value++
+  } catch {
+    roleOptions.value = append ? roleOptions.value : []
+    roleHasMore.value = false
+  } finally {
+    roleLoading.value = false
+    roleAppending.value = false
+  }
+}
+
+function onRoleRemoteSearch(query: string) {
+  loadRole(query, false)
+}
+
+function onRoleEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.role-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadRole('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.role-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
 }
 
 async function loadList() {
@@ -128,6 +188,7 @@ function openCreate() {
   dialogType.value = 'create'
   dialogTitle.value = '新增用户'
   resetForm()
+  loadRole('')
   dialogVisible.value = true
 }
 
@@ -135,6 +196,7 @@ function openEdit(row: any) {
   dialogType.value = 'edit'
   dialogTitle.value = '编辑用户'
   Object.assign(form, row as UserItem)
+  loadRole('')
   dialogVisible.value = true
 }
 
@@ -220,8 +282,122 @@ async function submitResetPwd() {
   }
 }
 
-function exportExcel() {
-  ElMessage.info('导出功能待实现')
+const tableColumns = computed<any[]>(() => [
+  { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
+  {
+    key: 'username',
+    dataKey: 'username',
+    title: '账号',
+    width: 160,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', [
+        rowData.username,
+        isSelf(rowData)
+          ? h('span', { style: 'color: #409eff; margin-left: 4px' }, '(我)')
+          : null
+      ])
+  },
+  {
+    key: 'real_name',
+    dataKey: 'real_name',
+    title: '姓名',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'role',
+    dataKey: 'role',
+    title: '角色',
+    width: 140,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      roleOptions.value.find((r) => r.id === rowData.role_id)?.name || '-'
+  },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElTag, { type: rowData.status === 1 ? 'success' : 'danger' }, () =>
+        rowData.status === 1 ? '启用' : '禁用'
+      )
+  },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 280,
+    fixed: 'right',
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'primary',
+            disabled: !(canEdit.value && !isSelf(rowData)),
+            onClick: () => openEdit(rowData)
+          },
+          () => '编辑'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'warning',
+            disabled: !(canEdit.value && !isSelf(rowData)),
+            onClick: () => openResetPwd(rowData)
+          },
+          () => '重置密码'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'danger',
+            disabled: !(canEdit.value && !isSelf(rowData)),
+            onClick: () => handleDelete(rowData)
+          },
+          () => '删除'
+        )
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'id', label: 'ID' },
+  { prop: 'username', label: '账号' },
+  { prop: 'real_name', label: '姓名' },
+  {
+    prop: 'role_id',
+    label: '角色',
+    formatter: (_r, v) => roleOptions.value.find((r) => r.id === v)?.name || '-'
+  },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => (v === 1 ? '启用' : '禁用')
+  },
+  { prop: 'create_time', label: '创建时间' }
+]
+
+async function exportExcel() {
+  const params = { ...query, page: 1, page_size: 99999 }
+  const data: any = await userList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '用户列表')
+  ElMessage.success('导出成功')
 }
 
 function saveCache() {
@@ -246,7 +422,7 @@ function restoreCache() {
 
 onMounted(() => {
   restoreCache()
-  loadRoles()
+  loadRole('')
   loadList()
 })
 
@@ -298,56 +474,14 @@ onBeforeUnmount(() => {
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="username" label="账号">
-        <template #default="{ row }">
-          {{ row.username
-          }}<span v-if="isSelf(row)" style="color: #409eff; margin-left: 4px"
-            >(我)</span
-          >
-        </template>
-      </el-table-column>
-      <el-table-column prop="real_name" label="姓名" />
-      <el-table-column label="角色">
-        <template #default="{ row }">
-          {{ roles.find((r) => r.id === row.role_id)?.name || '-' }}
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
-            {{ row.status === 1 ? '启用' : '禁用' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="create_time" label="创建时间" width="180" />
-      <el-table-column label="操作" fixed="right" width="280">
-        <template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            :disabled="!canEdit || isSelf(row)"
-            @click="openEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            link
-            type="warning"
-            :disabled="!canEdit || isSelf(row)"
-            @click="openResetPwd(row)"
-            >重置密码</el-button
-          >
-          <el-button
-            link
-            type="danger"
-            :disabled="!canEdit || isSelf(row)"
-            @click="handleDelete(row)"
-            >删除</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"
@@ -376,18 +510,48 @@ onBeforeUnmount(() => {
           <el-input v-model="form.password" type="password" show-password />
         </el-form-item>
         <el-form-item label="角色" prop="role_id">
-          <el-select
+          <el-select-v2
             v-model="form.role_id"
+            :options="roleV2Options"
+            filterable
+            remote
+            remote-show-suffix
+            clearable
+            :loading="roleLoading"
+            popper-class="role-select-v2-popper"
             placeholder="请选择"
             style="width: 100%"
+            @remote-method="onRoleRemoteSearch"
+            @end-reached="onRoleEndReached"
           >
-            <el-option
-              v-for="r in roles"
-              :key="r.id"
-              :label="r.name"
-              :value="r.id"
-            />
-          </el-select>
+            <template #footer>
+              <div
+                v-if="roleAppending"
+                style="
+                  padding: 8px 0;
+                  text-align: center;
+                  color: #909399;
+                  font-size: 13px;
+                "
+              >
+                <el-icon class="is-loading" style="vertical-align: middle"
+                  ><Loading
+                /></el-icon>
+                <span style="margin-left: 6px">加载中...</span>
+              </div>
+              <div
+                v-else-if="!roleHasMore && roleOptions.length > 0"
+                style="
+                  padding: 8px 0;
+                  text-align: center;
+                  color: #c0c4cc;
+                  font-size: 13px;
+                "
+              >
+                没有更多了
+              </div>
+            </template>
+          </el-select-v2>
         </el-form-item>
         <el-form-item label="状态">
           <el-radio-group v-model="form.status">
@@ -451,5 +615,8 @@ onBeforeUnmount(() => {
   .el-message-box__container {
     gap: 8px;
   }
+}
+.role-select-v2-popper {
+  z-index: 3000 !important;
 }
 </style>

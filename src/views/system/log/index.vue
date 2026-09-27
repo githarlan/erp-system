@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, h } from 'vue'
+import { ElMessage, ElTag } from 'element-plus'
 import { logList } from '@/api/system'
 import type { LogItem } from '@/types/system/log'
+import { useTableWidth } from '@/composables/useTableWidth'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
 
 defineOptions({ name: 'SystemLog' })
+
+const tableWidth = useTableWidth()
 
 const CACHE_KEY = 'page:system:log:query'
 
@@ -49,6 +55,62 @@ async function loadList() {
   } finally {
     loading.value = false
   }
+}
+
+const tableColumns = computed<any[]>(() => [
+  { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
+  { key: 'username', dataKey: 'username', title: '用户', width: 120, resizable: true },
+  { key: 'module', dataKey: 'module', title: '模块', width: 120, resizable: true },
+  { key: 'action', dataKey: 'action', title: '操作', width: 120, resizable: true },
+  { key: 'method', dataKey: 'method', title: '方法', width: 80, resizable: true },
+  { key: 'url', dataKey: 'url', title: '请求地址', width: 220, resizable: true },
+  { key: 'ip', dataKey: 'ip', title: 'IP', width: 140, resizable: true },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 90,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElTag, { type: rowData.status === 1 ? 'success' : 'danger' }, () =>
+        rowData.status === 1 ? '成功' : '失败'
+      )
+  },
+  { key: 'duration', dataKey: 'duration', title: '耗时(ms)', width: 90, resizable: true },
+  { key: 'created_at', dataKey: 'created_at', title: '操作时间', width: 180, resizable: true }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'id', label: 'ID' },
+  { prop: 'username', label: '用户' },
+  { prop: 'module', label: '模块' },
+  { prop: 'action', label: '操作' },
+  { prop: 'method', label: '方法' },
+  { prop: 'url', label: '请求地址' },
+  { prop: 'ip', label: 'IP' },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => (v === 1 ? '成功' : '失败')
+  },
+  { prop: 'duration', label: '耗时(ms)' },
+  { prop: 'created_at', label: '操作时间' }
+]
+
+async function exportExcel() {
+  const params: Record<string, any> = {
+    ...query,
+    page: 1,
+    page_size: 99999
+  }
+  if (query.date_range && query.date_range.length === 2) {
+    params.start_date = query.date_range[0]
+    params.end_date = query.date_range[1]
+  }
+  const data: any = await logList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '操作日志')
+  ElMessage.success('导出成功')
 }
 
 function saveCache() {
@@ -132,24 +194,18 @@ onBeforeUnmount(() => {
       </el-form-item>
     </el-form>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="id" label="ID" width="80" />
-      <el-table-column prop="username" label="用户" width="120" />
-      <el-table-column prop="module" label="模块" width="120" />
-      <el-table-column prop="action" label="操作" width="120" />
-      <el-table-column prop="method" label="方法" width="80" />
-      <el-table-column prop="url" label="请求地址" show-overflow-tooltip />
-      <el-table-column prop="ip" label="IP" width="140" />
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'success' : 'danger'">
-            {{ row.status === 1 ? '成功' : '失败' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="duration" label="耗时(ms)" width="90" />
-      <el-table-column prop="created_at" label="操作时间" width="180" />
-    </el-table>
+    <div class="toolbar">
+      <el-button @click="exportExcel">导出</el-button>
+    </div>
+
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"
@@ -169,5 +225,10 @@ onBeforeUnmount(() => {
   background: #fff;
   padding: 16px;
   border-radius: 6px;
+  .toolbar {
+    margin: 12px 0;
+    display: flex;
+    gap: 8px;
+  }
 }
 </style>

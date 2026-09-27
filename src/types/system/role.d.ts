@@ -1,5 +1,7 @@
 /** 角色列表查询参数 */
 export type RoleListParams = {
+  /** 关键词（名称/编码模糊匹配） */
+  keyword?: string
   /** 角色名称（模糊匹配） */
   name?: string
   /** 角色编码（模糊匹配） */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, markRaw } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete } from '@element-plus/icons-vue'
+import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
+import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
+import { Delete, Loading } from '@element-plus/icons-vue'
 import {
   getReceiptList,
   getReceiptShow,
@@ -13,19 +13,14 @@ import {
 import { supplierList, materialList } from '@/api/basic'
 import { getOrderList } from '@/api/purchase'
 import type { TagMap } from '@/types/common/global'
+import type { ReceiptItem } from '@/types/purchase/receipt'
+import { exportToExcel } from '@/utils/export'
+import type { ExportColumn } from '@/utils/export'
+import { useTableWidth } from '@/composables/useTableWidth'
 
 defineOptions({ name: 'PurchaseReceipt' })
 
-interface ReceiptItem {
-  id?: number
-  order_item_id?: number
-  material_id: number
-  material_name?: string
-  quantity: number
-  unit_price: number
-  amount?: number
-}
-
+const tableWidth = useTableWidth()
 const list = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -35,8 +30,38 @@ const dialogTitle = ref('')
 const dialogType = ref<'create' | 'edit'>('create')
 
 const supplierOptions = ref<any[]>([])
+const supplierPage = ref(1)
+const supplierPageSize = 50
+const supplierHasMore = ref(true)
+const supplierLoading = ref(false)
+const supplierAppending = ref(false)
+
 const materialOptions = ref<any[]>([])
+const materialPage = ref(1)
+const materialPageSize = 50
+const materialHasMore = ref(true)
+const materialLoading = ref(false)
+const materialAppending = ref(false)
+
 const orderOptions = ref<any[]>([])
+const orderPage = ref(1)
+const orderPageSize = 50
+const orderHasMore = ref(true)
+const orderLoading = ref(false)
+const orderAppending = ref(false)
+
+const supplierV2Options = computed(() =>
+  supplierOptions.value.map((s) => ({ value: s.id, label: s.name }))
+)
+const materialV2Options = computed(() =>
+  materialOptions.value.map((m) => ({
+    value: m.id,
+    label: m.code ? `${m.code} - ${m.name}` : m.name
+  }))
+)
+const orderV2Options = computed(() =>
+  orderOptions.value.map((o) => ({ value: o.id, label: o.order_no }))
+)
 
 const query = reactive({
   keyword: '',
@@ -125,51 +150,176 @@ async function onOrderChange(orderId: number) {
   }
 }
 
-async function loadSuppliers() {
+async function loadSupplier(keyword = '', append = false) {
+  if (supplierLoading.value || supplierAppending.value) return
+  if (!append) {
+    supplierPage.value = 1
+    supplierOptions.value = []
+    supplierHasMore.value = true
+    supplierLoading.value = true
+  } else {
+    supplierAppending.value = true
+  }
+  if (!supplierHasMore.value) {
+    supplierLoading.value = false
+    supplierAppending.value = false
+    return
+  }
   try {
     const data: any = await supplierList({
-      page: 1,
-      page_size: 9999,
+      keyword,
+      page: supplierPage.value,
+      page_size: supplierPageSize,
       status: 1
     })
-    supplierOptions.value = data?.list || data?.records || data || []
+    const pageData: any[] = data?.list || data?.records || data || []
+    supplierOptions.value = append
+      ? [...supplierOptions.value, ...pageData]
+      : pageData
+    supplierHasMore.value =
+      supplierPage.value * supplierPageSize < (data?.total || 0)
+    supplierPage.value++
   } catch {
-    supplierOptions.value = []
+    supplierOptions.value = append ? supplierOptions.value : []
+    supplierHasMore.value = false
+  } finally {
+    supplierLoading.value = false
+    supplierAppending.value = false
   }
 }
 
-async function loadMaterials() {
+function onSupplierRemoteSearch(query: string) {
+  loadSupplier(query, false)
+}
+
+function onSupplierEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.supplier-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadSupplier('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.supplier-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
+}
+
+async function loadMaterial(keyword = '', append = false) {
+  if (materialLoading.value || materialAppending.value) return
+  if (!append) {
+    materialPage.value = 1
+    materialOptions.value = []
+    materialHasMore.value = true
+    materialLoading.value = true
+  } else {
+    materialAppending.value = true
+  }
+  if (!materialHasMore.value) {
+    materialLoading.value = false
+    materialAppending.value = false
+    return
+  }
   try {
     const data: any = await materialList({
-      page: 1,
-      page_size: 9999,
+      keyword,
+      page: materialPage.value,
+      page_size: materialPageSize,
       status: 1
     })
-    materialOptions.value = data?.list || data?.records || data || []
+    const pageData: any[] = data?.list || data?.records || data || []
+    materialOptions.value = append
+      ? [...materialOptions.value, ...pageData]
+      : pageData
+    materialHasMore.value =
+      materialPage.value * materialPageSize < (data?.total || 0)
+    materialPage.value++
   } catch {
-    materialOptions.value = []
+    materialOptions.value = append ? materialOptions.value : []
+    materialHasMore.value = false
+  } finally {
+    materialLoading.value = false
+    materialAppending.value = false
   }
 }
 
-async function loadOrders() {
+function onMaterialRemoteSearch(query: string) {
+  loadMaterial(query, false)
+}
+
+function onMaterialEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.material-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadMaterial('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.material-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
+}
+
+async function loadOrder(keyword = '', append = false) {
+  if (orderLoading.value || orderAppending.value) return
+  if (!append) {
+    orderPage.value = 1
+    orderOptions.value = []
+    orderHasMore.value = true
+    orderLoading.value = true
+  } else {
+    orderAppending.value = true
+  }
+  if (!orderHasMore.value) {
+    orderLoading.value = false
+    orderAppending.value = false
+    return
+  }
   try {
     const data: any = await getOrderList({
-      page: 1,
-      page_size: 9999,
-      status: 'confirmed'
+      keyword,
+      page: orderPage.value,
+      page_size: orderPageSize
     })
-    let list2: any[] = data?.list || data?.records || data || []
-    // 也包含 partial 状态
-    const data2: any = await getOrderList({
-      page: 1,
-      page_size: 9999,
-      status: 'partial'
-    })
-    list2 = list2.concat(data2?.list || data2?.records || data2 || [])
-    orderOptions.value = list2
+    const pageData: any[] = data?.list || data?.records || data || []
+    orderOptions.value = append
+      ? [...orderOptions.value, ...pageData]
+      : pageData
+    orderHasMore.value = orderPage.value * orderPageSize < (data?.total || 0)
+    orderPage.value++
   } catch {
-    orderOptions.value = []
+    orderOptions.value = append ? orderOptions.value : []
+    orderHasMore.value = false
+  } finally {
+    orderLoading.value = false
+    orderAppending.value = false
   }
+}
+
+function onOrderRemoteSearch(query: string) {
+  loadOrder(query, false)
+}
+
+function onOrderEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.order-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadOrder('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.order-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
 }
 
 async function loadList() {
@@ -195,14 +345,18 @@ function openCreate() {
   dialogTitle.value = '新增采购入库'
   resetForm()
   addItem()
-  loadOrders()
+  loadOrder('')
+  loadSupplier('')
+  loadMaterial('')
   dialogVisible.value = true
 }
 
 async function openEdit(row: any) {
   dialogType.value = 'edit'
   dialogTitle.value = '编辑采购入库'
-  loadOrders()
+  loadOrder('')
+  loadSupplier('')
+  loadMaterial('')
   try {
     const data: any = await getReceiptShow(row.id)
     Object.assign(form, {
@@ -311,9 +465,145 @@ function canConfirm(row: any) {
   return row.status === 'pending'
 }
 
+const tableColumns = computed<any[]>(() => [
+  {
+    key: 'receipt_no',
+    dataKey: 'receipt_no',
+    title: '入库单号',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'order_no',
+    dataKey: 'order_no',
+    title: '采购订单号',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'supplier_name',
+    dataKey: 'supplier_name',
+    title: '供应商',
+    width: 160,
+    resizable: true
+  },
+  {
+    key: 'receipt_date',
+    dataKey: 'receipt_date',
+    title: '入库日期',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'total_amount',
+    dataKey: 'total_amount',
+    title: '总金额',
+    width: 110,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('span', parseFloat(rowData.total_amount ?? 0).toFixed(2))
+  },
+  {
+    key: 'status',
+    dataKey: 'status',
+    title: '状态',
+    width: 100,
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h(
+        ElTag,
+        { type: statusMap[rowData.status]?.type || 'info' },
+        () => statusMap[rowData.status]?.label || rowData.status
+      )
+  },
+  {
+    key: 'remark',
+    dataKey: 'remark',
+    title: '备注',
+    width: 160,
+    resizable: true
+  },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 170,
+    resizable: true
+  },
+  {
+    key: 'actions',
+    dataKey: 'actions',
+    title: '操作',
+    width: 220,
+    fixed: 'right',
+    resizable: true,
+    cellRenderer: ({ rowData }: any) =>
+      h('div', { class: 'table-actions' }, [
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'primary',
+            disabled: !canEdit(rowData),
+            onClick: () => openEdit(rowData)
+          },
+          () => '编辑'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'danger',
+            disabled: !canDelete(rowData),
+            onClick: () => handleDelete(rowData)
+          },
+          () => '删除'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'success',
+            disabled: !canConfirm(rowData),
+            onClick: () => handleConfirm(rowData)
+          },
+          () => '审核'
+        )
+      ])
+  }
+])
+
+const exportColumns: ExportColumn[] = [
+  { prop: 'receipt_no', label: '入库单号' },
+  { prop: 'order_no', label: '采购订单号' },
+  { prop: 'supplier_name', label: '供应商' },
+  { prop: 'receipt_date', label: '入库日期' },
+  {
+    prop: 'total_amount',
+    label: '总金额',
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
+  },
+  {
+    prop: 'status',
+    label: '状态',
+    formatter: (_r, v) => statusMap[v]?.label || v
+  },
+  { prop: 'remark', label: '备注' },
+  { prop: 'create_time', label: '创建时间' }
+]
+
+async function exportExcel() {
+  const params: any = { page: 1, page_size: 99999 }
+  if (query.keyword) params.keyword = query.keyword
+  if (query.status) params.status = query.status
+  if (query.supplier_id) params.supplier_id = query.supplier_id
+  const data: any = await getReceiptList(params)
+  const rows = data?.list || data?.records || data || []
+  exportToExcel(exportColumns, rows, '采购入库')
+  ElMessage.success('导出成功')
+}
+
 onMounted(() => {
-  loadSuppliers()
-  loadMaterials()
   loadList()
 })
 </script>
@@ -349,55 +639,17 @@ onMounted(() => {
 
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新增</el-button>
+      <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <el-table :data="list" v-loading="loading" border stripe>
-      <el-table-column prop="receipt_no" label="入库单号" width="180" />
-      <el-table-column prop="order_no" label="采购订单号" width="180" />
-      <el-table-column prop="supplier_name" label="供应商" width="160" />
-      <el-table-column prop="receipt_date" label="入库日期" width="120" />
-      <el-table-column label="总金额" width="110">
-        <template #default="{ row }">
-          {{ parseFloat(row.total_amount ?? 0).toFixed(2) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="statusMap[row.status]?.type || 'info'">
-            {{ statusMap[row.status]?.label || row.status }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="remark" label="备注" show-overflow-tooltip />
-      <el-table-column prop="create_time" label="创建时间" width="170" />
-      <el-table-column label="操作" fixed="right" width="220">
-        <template #default="{ row }">
-          <el-button
-            plain
-            size="small"
-            @click="openEdit(row)"
-            :disabled="!canEdit(row)"
-            >编辑</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="danger"
-            @click="handleDelete(row)"
-            :disabled="!canDelete(row)"
-            >删除</el-button
-          >
-          <el-button
-            plain
-            size="small"
-            type="success"
-            @click="handleConfirm(row)"
-            :disabled="!canConfirm(row)"
-            >审核</el-button
-          >
-        </template>
-      </el-table-column>
-    </el-table>
+    <div v-loading="loading" class="table-wrapper">
+      <el-table-v2
+        :columns="tableColumns"
+        :data="list"
+        :width="tableWidth"
+        :height="500"
+      />
+    </div>
 
     <el-pagination
       v-model:current-page="query.page"
@@ -420,39 +672,95 @@ onMounted(() => {
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="采购订单">
-              <el-select
+              <el-select-v2
                 v-model="form.order_id"
-                placeholder="请选择"
+                :options="orderV2Options"
                 filterable
+                remote
+                remote-show-suffix
                 clearable
+                :loading="orderLoading"
+                popper-class="order-select-v2-popper"
+                placeholder="请选择"
                 style="width: 100%"
+                @remote-method="onOrderRemoteSearch"
+                @end-reached="onOrderEndReached"
                 @change="onOrderChange"
               >
-                <el-option
-                  v-for="o in orderOptions"
-                  :key="o.id"
-                  :label="o.order_no"
-                  :value="o.id"
-                />
-              </el-select>
+                <template #footer>
+                  <div
+                    v-if="orderAppending"
+                    style="
+                      padding: 8px 0;
+                      text-align: center;
+                      color: #909399;
+                      font-size: 13px;
+                    "
+                  >
+                    <el-icon class="is-loading" style="vertical-align: middle"
+                      ><Loading
+                    /></el-icon>
+                    <span style="margin-left: 6px">加载中...</span>
+                  </div>
+                  <div
+                    v-else-if="!orderHasMore && orderOptions.length > 0"
+                    style="
+                      padding: 8px 0;
+                      text-align: center;
+                      color: #c0c4cc;
+                      font-size: 13px;
+                    "
+                  >
+                    没有更多了
+                  </div>
+                </template>
+              </el-select-v2>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="供应商">
-              <el-select
+              <el-select-v2
                 v-model="form.supplier_id"
-                placeholder="请选择"
+                :options="supplierV2Options"
                 filterable
+                remote
+                remote-show-suffix
                 clearable
+                :loading="supplierLoading"
+                popper-class="supplier-select-v2-popper"
+                placeholder="请选择"
                 style="width: 100%"
+                @remote-method="onSupplierRemoteSearch"
+                @end-reached="onSupplierEndReached"
               >
-                <el-option
-                  v-for="s in supplierOptions"
-                  :key="s.id"
-                  :label="s.name"
-                  :value="s.id"
-                />
-              </el-select>
+                <template #footer>
+                  <div
+                    v-if="supplierAppending"
+                    style="
+                      padding: 8px 0;
+                      text-align: center;
+                      color: #909399;
+                      font-size: 13px;
+                    "
+                  >
+                    <el-icon class="is-loading" style="vertical-align: middle"
+                      ><Loading
+                    /></el-icon>
+                    <span style="margin-left: 6px">加载中...</span>
+                  </div>
+                  <div
+                    v-else-if="!supplierHasMore && supplierOptions.length > 0"
+                    style="
+                      padding: 8px 0;
+                      text-align: center;
+                      color: #c0c4cc;
+                      font-size: 13px;
+                    "
+                  >
+                    没有更多了
+                  </div>
+                </template>
+              </el-select-v2>
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -478,20 +786,53 @@ onMounted(() => {
             <el-table :data="form.items" border size="small">
               <el-table-column label="物料" min-width="180">
                 <template #default="{ $index }">
-                  <el-select
+                  <el-select-v2
                     v-model="form.items[$index].material_id"
+                    :options="materialV2Options"
                     filterable
+                    remote
+                    remote-show-suffix
+                    clearable
+                    :loading="materialLoading"
+                    popper-class="material-select-v2-popper"
                     placeholder="请选择物料"
                     style="width: 100%"
+                    @remote-method="onMaterialRemoteSearch"
+                    @end-reached="onMaterialEndReached"
                     @change="onMaterialChange($index)"
                   >
-                    <el-option
-                      v-for="m in materialOptions"
-                      :key="m.id"
-                      :label="m.code ? `${m.code} - ${m.name}` : m.name"
-                      :value="m.id"
-                    />
-                  </el-select>
+                    <template #footer>
+                      <div
+                        v-if="materialAppending"
+                        style="
+                          padding: 8px 0;
+                          text-align: center;
+                          color: #909399;
+                          font-size: 13px;
+                        "
+                      >
+                        <el-icon
+                          class="is-loading"
+                          style="vertical-align: middle"
+                          ><Loading
+                        /></el-icon>
+                        <span style="margin-left: 6px">加载中...</span>
+                      </div>
+                      <div
+                        v-else-if="
+                          !materialHasMore && materialOptions.length > 0
+                        "
+                        style="
+                          padding: 8px 0;
+                          text-align: center;
+                          color: #c0c4cc;
+                          font-size: 13px;
+                        "
+                      >
+                        没有更多了
+                      </div>
+                    </template>
+                  </el-select-v2>
                 </template>
               </el-table-column>
               <el-table-column label="数量" width="120">
@@ -584,5 +925,14 @@ onMounted(() => {
   .el-message-box__container {
     gap: 8px;
   }
+}
+.supplier-select-v2-popper {
+  z-index: 3000 !important;
+}
+.material-select-v2-popper {
+  z-index: 3000 !important;
+}
+.order-select-v2-popper {
+  z-index: 3000 !important;
 }
 </style>
