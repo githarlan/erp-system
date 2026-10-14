@@ -16,7 +16,8 @@ const tableWidth = useTableWidth()
 const CACHE_KEY = 'page:system:log:query'
 
 const list = ref<LogItem[]>([])
-const tableHeight = useTableHeight(list)
+const tableWrapperRef = ref<HTMLElement>()
+const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
 
@@ -243,7 +244,11 @@ onBeforeUnmount(() => {
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <div v-loading="loading" class="table-wrapper">
+    <div
+      ref="tableWrapperRef"
+      v-loading="loading"
+      class="table-wrapper"
+    >
       <el-table-v2
         fixed
         :columns="tableColumns"

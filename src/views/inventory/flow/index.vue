@@ -13,7 +13,8 @@ defineOptions({ name: 'InvStockFlow' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
-const tableHeight = useTableHeight(list)
+const tableWrapperRef = ref<HTMLElement>()
+const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
 
@@ -256,7 +257,11 @@ onMounted(() => {
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <div v-loading="loading" class="table-wrapper">
+    <div
+      ref="tableWrapperRef"
+      v-loading="loading"
+      class="table-wrapper"
+    >
       <el-table-v2
         fixed
         :columns="tableColumns"

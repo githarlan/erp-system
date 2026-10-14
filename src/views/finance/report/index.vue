@@ -6,6 +6,7 @@ import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'FinanceReport' })
 
@@ -17,6 +18,14 @@ const arTotals = ref<any>({})
 const accList = ref<any[]>([])
 const accTotal = ref(0)
 const loading = ref(false)
+
+// 三个汇总表格：无数据时按空状态实际高度撑开，避免横向滚动条压住“暂无数据”
+const apWrapperRef = ref<HTMLElement>()
+const arWrapperRef = ref<HTMLElement>()
+const accWrapperRef = ref<HTMLElement>()
+const apTableHeight = useTableHeight(apList, apWrapperRef, 340)
+const arTableHeight = useTableHeight(arList, arWrapperRef, 340)
+const accTableHeight = useTableHeight(accList, accWrapperRef, 340)
 
 const accTypeMap: Record<string, string> = { bank: '银行', cash: '现金' }
 
@@ -294,39 +303,39 @@ onMounted(loadAll)
 
     <el-card shadow="never" style="margin-bottom: 16px">
       <template #header><b>应付汇总（按供应商）</b></template>
-      <div class="table-wrapper">
+      <div ref="apWrapperRef" class="table-wrapper">
         <el-table-v2
           fixed
           :columns="apColumns"
           :data="apList"
           :width="tableWidth"
-          :height="300"
+          :height="apTableHeight"
         />
       </div>
     </el-card>
 
     <el-card shadow="never" style="margin-bottom: 16px">
       <template #header><b>应收汇总（按客户）</b></template>
-      <div class="table-wrapper">
+      <div ref="arWrapperRef" class="table-wrapper">
         <el-table-v2
           fixed
           :columns="arColumns"
           :data="arList"
           :width="tableWidth"
-          :height="300"
+          :height="arTableHeight"
         />
       </div>
     </el-card>
 
     <el-card shadow="never">
       <template #header><b>账户余额表</b></template>
-      <div class="table-wrapper">
+      <div ref="accWrapperRef" class="table-wrapper">
         <el-table-v2
           fixed
           :columns="accColumns"
           :data="accList"
           :width="tableWidth"
-          :height="300"
+          :height="accTableHeight"
         />
       </div>
     </el-card>

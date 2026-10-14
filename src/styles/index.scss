@@ -19,6 +19,14 @@ body,
   .el-pagination {
     display: flex;
   }
+
+  /* 内容超出屏幕滚动时，flex 滚动容器会吞掉卡片自身的 padding-bottom，
+     用伪元素在正常流末尾占位，保证末行数据/分页器与窗口底部留有安全间距 */
+  &::after {
+    content: '';
+    display: block;
+    height: 12px;
+  }
 }
 
 .fade-transform-enter-active,

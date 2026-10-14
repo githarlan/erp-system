@@ -46,7 +46,8 @@ function isSelf(row: UserItem) {
 const CACHE_KEY = 'page:system:user:query'
 
 const list = ref<UserItem[]>([])
-const tableHeight = useTableHeight(list)
+const tableWrapperRef = ref<HTMLElement>()
+const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -477,7 +478,11 @@ onBeforeUnmount(() => {
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <div v-loading="loading" class="table-wrapper">
+    <div
+      ref="tableWrapperRef"
+      v-loading="loading"
+      class="table-wrapper"
+    >
       <el-table-v2
         fixed
         :columns="tableColumns"
