@@ -12,4 +12,6 @@ export type OrderItem = {
   unit_price: number
   /** 金额（quantity * unit_price，前端可算） */
   amount?: number
+  /** 已被入库单引用，单价锁定（编辑时存在） */
+  price_locked?: boolean
 }

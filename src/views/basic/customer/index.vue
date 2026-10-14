@@ -25,6 +25,8 @@ import type {
 } from '@/types/basic/customer'
 import { usePermission } from '@/composables/usePermission'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 
@@ -37,6 +39,7 @@ const tableWidth = useTableWidth()
 const CACHE_KEY = 'page:basic:customer:query'
 
 const list = ref<CustomerItem[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -186,13 +189,43 @@ async function handleDelete(row: any) {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
-  { key: 'code', dataKey: 'code', title: '客户编码', width: 140, resizable: true },
-  { key: 'name', dataKey: 'name', title: '客户名称', width: 180, resizable: true },
-  { key: 'contact', dataKey: 'contact', title: '联系人', width: 120, resizable: true },
-  { key: 'phone', dataKey: 'phone', title: '电话', width: 140, resizable: true },
-  { key: 'email', dataKey: 'email', title: '邮箱', width: 180, resizable: true },
+  {
+    key: 'code',
+    dataKey: 'code',
+    title: '客户编码',
+    width: 140,
+    resizable: true
+  },
+  {
+    key: 'name',
+    dataKey: 'name',
+    title: '客户名称',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'contact',
+    dataKey: 'contact',
+    title: '联系人',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'phone',
+    dataKey: 'phone',
+    title: '电话',
+    width: 140,
+    resizable: true
+  },
+  {
+    key: 'email',
+    dataKey: 'email',
+    title: '邮箱',
+    width: 180,
+    resizable: true
+  },
   {
     key: 'level',
     dataKey: 'level',
@@ -202,7 +235,13 @@ const tableColumns = computed<any[]>(() => [
     cellRenderer: ({ rowData }: any) =>
       rowData.level === 'vip' ? 'VIP' : '普通'
   },
-  { key: 'address', dataKey: 'address', title: '地址', width: 200, resizable: true },
+  {
+    key: 'address',
+    dataKey: 'address',
+    title: '地址',
+    width: 200,
+    resizable: true
+  },
   {
     key: 'status',
     dataKey: 'status',
@@ -223,8 +262,26 @@ const tableColumns = computed<any[]>(() => [
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
       h('div', { class: 'table-actions' }, [
-        h(ElButton, { link: true, type: 'primary', disabled: !canEdit.value, onClick: () => openEdit(rowData) }, () => '编辑'),
-        h(ElButton, { link: true, type: 'danger', disabled: !canEdit.value, onClick: () => handleDelete(rowData) }, () => '删除')
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'primary',
+            disabled: !canEdit.value,
+            onClick: () => openEdit(rowData)
+          },
+          () => '编辑'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'danger',
+            disabled: !canEdit.value,
+            onClick: () => handleDelete(rowData)
+          },
+          () => '删除'
+        )
       ])
   }
 ])
@@ -329,14 +386,16 @@ onBeforeUnmount(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"

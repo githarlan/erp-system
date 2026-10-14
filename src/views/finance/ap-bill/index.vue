@@ -1,20 +1,34 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, h } from 'vue'
+import { ref, reactive, computed, onMounted, h, nextTick } from 'vue'
 import { ElMessage, ElTag } from 'element-plus'
+import { Loading } from '@element-plus/icons-vue'
 import { getApBillList } from '@/api/finance'
 import { supplierList } from '@/api/basic'
 import type { TagMap } from '@/types/common/global'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'FinanceApBill' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
+
+// 供应商下拉（虚拟滚动 + 分页 + 远程搜索）
 const supplierOptions = ref<any[]>([])
+const supplierPage = ref(1)
+const supplierPageSize = 50
+const supplierHasMore = ref(true)
+const supplierLoading = ref(false)
+const supplierAppending = ref(false)
+const supplierV2Options = computed(() =>
+  supplierOptions.value.map((s) => ({ value: s.id, label: s.name }))
+)
 
 const query = reactive({
   keyword: '',
@@ -57,17 +71,78 @@ function resetQuery() {
   loadList()
 }
 
-async function loadSuppliers() {
-  try {
-    const data: any = await supplierList({ page: 1, page_size: 9999 })
-    supplierOptions.value = data?.list || []
-  } catch {
+async function loadSupplier(keyword = '', append = false) {
+  if (supplierLoading.value || supplierAppending.value) return
+  if (!append) {
+    supplierPage.value = 1
     supplierOptions.value = []
+    supplierHasMore.value = true
+    supplierLoading.value = true
+  } else {
+    supplierAppending.value = true
+  }
+  if (!supplierHasMore.value) {
+    supplierLoading.value = false
+    supplierAppending.value = false
+    return
+  }
+  try {
+    const data: any = await supplierList({
+      keyword,
+      page: supplierPage.value,
+      page_size: supplierPageSize,
+      status: 1
+    })
+    const pageData: any[] = data?.list || data?.records || data || []
+    supplierOptions.value = append
+      ? [...supplierOptions.value, ...pageData]
+      : pageData
+    supplierHasMore.value =
+      supplierPage.value * supplierPageSize < (data?.total || 0)
+    supplierPage.value++
+  } catch {
+    supplierOptions.value = append ? supplierOptions.value : []
+    supplierHasMore.value = false
+  } finally {
+    supplierLoading.value = false
+    supplierAppending.value = false
   }
 }
 
-const tableColumns = computed<any[]>(() => [
-  { key: 'bill_no', dataKey: 'bill_no', title: '对账单号', width: 180, resizable: true },
+function onSupplierRemoteSearch(q: string) {
+  loadSupplier(q, false)
+}
+
+function onSupplierEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.supplier-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadSupplier('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.supplier-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
+}
+
+// 选中供应商后自动查询并回到第 1 页
+function onSupplierFilterChange() {
+  query.page = 1
+  loadList()
+}
+
+const tableColumns = useAutoFillColumns(tableWidth, [
+  {
+    key: 'bill_no',
+    dataKey: 'bill_no',
+    title: '对账单号',
+    width: 180,
+    resizable: true
+  },
   {
     key: 'supplier_name',
     dataKey: 'supplier_name',
@@ -75,7 +150,13 @@ const tableColumns = computed<any[]>(() => [
     width: 160,
     resizable: true
   },
-  { key: 'bill_date', dataKey: 'bill_date', title: '账单日期', width: 120, resizable: true },
+  {
+    key: 'bill_date',
+    dataKey: 'bill_date',
+    title: '账单日期',
+    width: 120,
+    resizable: true
+  },
   {
     key: 'total_amount',
     dataKey: 'total_amount',
@@ -120,8 +201,20 @@ const tableColumns = computed<any[]>(() => [
         () => statusMap[rowData.status]?.label || rowData.status
       )
   },
-  { key: 'remark', dataKey: 'remark', title: '备注', width: 200, resizable: true },
-  { key: 'create_time', dataKey: 'create_time', title: '创建时间', width: 170, resizable: true }
+  {
+    key: 'remark',
+    dataKey: 'remark',
+    title: '备注',
+    width: 200,
+    resizable: true
+  },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 170,
+    resizable: true
+  }
 ])
 
 const exportColumns: ExportColumn[] = [
@@ -164,7 +257,7 @@ async function exportExcel() {
 }
 
 onMounted(() => {
-  loadSuppliers()
+  loadSupplier('')
   loadList()
 })
 </script>
@@ -181,20 +274,50 @@ onMounted(() => {
         />
       </el-form-item>
       <el-form-item label="供应商">
-        <el-select
+        <el-select-v2
           v-model="query.supplier_id"
-          placeholder="全部"
-          clearable
-          style="width: 160px"
+          :options="supplierV2Options"
           filterable
+          remote
+          remote-show-suffix
+          clearable
+          :loading="supplierLoading"
+          popper-class="supplier-select-v2-popper"
+          placeholder="全部"
+          style="width: 180px"
+          :remote-method="onSupplierRemoteSearch"
+          @end-reached="onSupplierEndReached"
+          @change="onSupplierFilterChange"
+          @clear="onSupplierFilterChange"
         >
-          <el-option
-            v-for="s in supplierOptions"
-            :key="s.id"
-            :label="s.name"
-            :value="s.id"
-          />
-        </el-select>
+          <template #footer>
+            <div
+              v-if="supplierAppending"
+              style="
+                padding: 8px 0;
+                text-align: center;
+                color: #909399;
+                font-size: 13px;
+              "
+            >
+              <el-icon class="is-loading" style="vertical-align: middle"
+                ><Loading
+              /></el-icon>
+              <span style="margin-left: 6px">加载中...</span>
+            </div>
+            <div
+              v-else-if="!supplierHasMore && supplierOptions.length > 0"
+              style="
+                padding: 8px 0;
+                text-align: center;
+                color: #c0c4cc;
+                font-size: 13px;
+              "
+            >
+              没有更多了
+            </div>
+          </template>
+        </el-select-v2>
       </el-form-item>
       <el-form-item label="状态">
         <el-select
@@ -221,14 +344,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -249,5 +374,11 @@ onMounted(() => {
   .toolbar {
     margin: 12px 0;
   }
+}
+</style>
+
+<style lang="scss">
+.supplier-select-v2-popper {
+  z-index: 3000 !important;
 }
 </style>

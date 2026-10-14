@@ -257,16 +257,31 @@ onMounted(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="path" label="路由路径" />
-      <el-table-column prop="component" label="组件路径" />
+      <el-table-column
+        prop="path"
+        label="路由路径"
+        width="200"
+        show-overflow-tooltip
+      />
+      <el-table-column
+        prop="component"
+        label="组件路径"
+        width="200"
+        show-overflow-tooltip
+      />
       <el-table-column label="图标" width="80">
         <template #default="{ row }">
           <el-icon v-if="row.icon"><component :is="row.icon" /></el-icon>
         </template>
       </el-table-column>
-      <el-table-column prop="permission" label="权限标识" />
+      <el-table-column
+        prop="permission"
+        label="权限标识"
+        width="160"
+        show-overflow-tooltip
+      />
       <el-table-column prop="sort" label="排序" width="80" />
-      <el-table-column label="是否显示" width="80">
+      <el-table-column label="是否显示" min-width="80">
         <template #default="{ row }">
           {{ row.visible === 1 ? '是' : '否' }}
         </template>

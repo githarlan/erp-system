@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
-import { ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import { ElButton, ElMessage, ElMessageBox, ElTag } from 'element-plus'
 import { Delete, Loading } from '@element-plus/icons-vue'
 import {
   getOrderList,
@@ -18,17 +18,21 @@ import type { OrderItem } from '@/types/purchase/order'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'PurchaseOrder' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
-const dialogType = ref<'create' | 'edit'>('create')
+const dialogType = ref<'create' | 'edit' | 'view'>('create')
+const readonly = computed(() => dialogType.value === 'view')
 
 const supplierOptions = ref<any[]>([])
 const materialOptions = ref<any[]>([])
@@ -235,9 +239,25 @@ function openCreate() {
   loadMaterials('')
 }
 
+async function openView(row: any) {
+  dialogType.value = 'view'
+  dialogTitle.value = '查看采购订单'
+  resetForm()
+  await loadMaterials('')
+  await loadOrderDetail(row)
+  dialogVisible.value = true
+}
+
 async function openEdit(row: any) {
   dialogType.value = 'edit'
   dialogTitle.value = '编辑采购订单'
+  resetForm()
+  await loadMaterials('')
+  await loadOrderDetail(row)
+  dialogVisible.value = true
+}
+
+async function loadOrderDetail(row: any) {
   try {
     const data: any = await getOrderShow(row.id)
     Object.assign(form, {
@@ -248,29 +268,67 @@ async function openEdit(row: any) {
       remark: data?.remark ?? row.remark ?? ''
     })
     const rawItems: any[] = data?.items || []
-    form.items = rawItems.map((it) => ({
-      id: it.id,
-      material_id: it.material_id,
-      material_name: it.material_name,
-      quantity: parseFloat(String(it.quantity ?? it.qty ?? 0)) || 0,
-      unit_price: parseFloat(String(it.unit_price ?? it.price ?? 0)) || 0,
-      amount: parseFloat(
-        (
-          parseFloat(String(it.quantity ?? it.qty ?? 0)) *
-          parseFloat(String(it.unit_price ?? it.price ?? 0))
-        ).toFixed(2)
-      )
-    }))
+    form.items = rawItems.map((it) => {
+      const qty = parseFloat(String(it.quantity ?? it.qty ?? 0)) || 0
+      const price = parseFloat(String(it.unit_price ?? it.price ?? 0)) || 0
+      // 剩余可入 = 数量 - 已入/待入，占用量 > 0 说明已被入库单引用 → 单价锁定
+      const remaining = parseFloat(String(it.remaining_qty ?? 0)) || 0
+      return {
+        id: it.id,
+        material_id: it.material_id,
+        material_name: it.material_name,
+        quantity: qty,
+        unit_price: price,
+        amount: parseFloat((qty * price).toFixed(2)),
+        price_locked: !!it.id && qty - remaining > 0.000001
+      }
+    })
     if (form.items.length === 0) addItem()
+    // 保证订单里的物料一定在下拉选项中（否则下拉只显示 ID）
+    const existingIds = new Set(materialOptions.value.map((m) => m.id))
+    rawItems.forEach((it: any) => {
+      if (it.material_id && !existingIds.has(it.material_id)) {
+        materialOptions.value.push({
+          id: it.material_id,
+          material_code: it.material_code || '',
+          name: it.material_name,
+          price: parseFloat(String(it.unit_price ?? 0))
+        })
+      }
+    })
   } catch {
     resetForm()
     addItem()
   }
-  dialogVisible.value = true
-  loadMaterials('')
 }
 
 async function submitForm() {
+  // 提交前校验，避免空值直接打到后端报错
+  if (!form.supplier_id) {
+    ElMessage.warning('请选择供应商')
+    return
+  }
+  if (!form.order_date) {
+    ElMessage.warning('请选择订单日期')
+    return
+  }
+  const validRows = form.items.filter((it) => it.material_id)
+  if (validRows.length === 0) {
+    ElMessage.warning('请至少填写一条订单明细')
+    return
+  }
+  for (const it of validRows) {
+    const qty = parseFloat(String(it.quantity)) || 0
+    const price = parseFloat(String(it.unit_price)) || 0
+    if (qty <= 0) {
+      ElMessage.warning(`物料「${it.material_name || ''}」数量必须大于 0`)
+      return
+    }
+    if (price < 0) {
+      ElMessage.warning(`物料「${it.material_name || ''}」单价不能为负数`)
+      return
+    }
+  }
   saving.value = true
   try {
     const itemsPayload = form.items.map((it) => ({
@@ -310,7 +368,7 @@ async function handleDelete(row: any) {
       customClass: 'delete-message-box'
     })
     await deleteOrder(row.id)
-    ElMessage.success('操作成功')
+    ElMessage.success('删除成功')
     loadList()
   } catch {
     // cancel
@@ -328,7 +386,7 @@ async function handleConfirm(row: any) {
       }
     )
     await confirmOrder(row.id)
-    ElMessage.success('操作成功')
+    ElMessage.success('审核成功')
     loadList()
   } catch {
     // cancel
@@ -343,7 +401,7 @@ async function handleCancel(row: any) {
       customClass: 'delete-message-box'
     })
     await cancelOrder(row.id)
-    ElMessage.success('操作成功')
+    ElMessage.success('作废成功')
     loadList()
   } catch {
     // cancel
@@ -360,10 +418,10 @@ function canConfirm(row: any) {
   return row.status === 'pending'
 }
 function canCancel(row: any) {
-  return row.status === 'confirmed' || row.status === 'partial'
+  return row.status === 'confirmed'
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   { key: 'order_no', dataKey: 'order_no', title: '单号', width: 180 },
   {
     key: 'supplier_name',
@@ -407,7 +465,12 @@ const tableColumns = computed<any[]>(() => [
       )
   },
   { key: 'remark', dataKey: 'remark', title: '备注', width: 160 },
-  { key: 'create_time', dataKey: 'create_time', title: '创建时间', width: 170 },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 170
+  },
   {
     key: 'actions',
     dataKey: 'actions',
@@ -415,45 +478,55 @@ const tableColumns = computed<any[]>(() => [
     width: 280,
     fixed: 'right',
     cellRenderer: ({ rowData }: any) =>
-      h('div', [
+      h('div', { class: 'table-actions' }, [
+        canEdit(rowData)
+          ? h(
+              ElButton,
+              {
+                link: true,
+                type: 'primary',
+                onClick: () => openEdit(rowData)
+              },
+              () => '编辑'
+            )
+          : h(
+              ElButton,
+              {
+                link: true,
+                style: { color: '#722ed1' },
+                onClick: () => openView(rowData)
+              },
+              () => '查看'
+            ),
         h(
-          'button',
+          ElButton,
           {
-            class: 'el-link el-link--default is-underline',
-            style: canEdit(rowData) ? '' : 'opacity:0.5;pointer-events:none',
-            onClick: () => openEdit(rowData)
-          },
-          '编辑'
-        ),
-        h('span', { style: 'margin:0 4px' }),
-        h(
-          'button',
-          {
-            class: 'el-link el-link--danger is-underline',
-            style: canDelete(rowData) ? '' : 'opacity:0.5;pointer-events:none',
+            link: true,
+            type: 'danger',
+            disabled: !canDelete(rowData),
             onClick: () => handleDelete(rowData)
           },
-          '删除'
+          () => '删除'
         ),
-        h('span', { style: 'margin:0 4px' }),
         h(
-          'button',
+          ElButton,
           {
-            class: 'el-link el-link--success is-underline',
-            style: canConfirm(rowData) ? '' : 'opacity:0.5;pointer-events:none',
+            link: true,
+            type: 'success',
+            disabled: !canConfirm(rowData),
             onClick: () => handleConfirm(rowData)
           },
-          '审核'
+          () => '审核'
         ),
-        h('span', { style: 'margin:0 4px' }),
         h(
-          'button',
+          ElButton,
           {
-            class: 'el-link el-link--warning is-underline',
-            style: canCancel(rowData) ? '' : 'opacity:0.5;pointer-events:none',
+            link: true,
+            type: 'warning',
+            disabled: !canCancel(rowData),
             onClick: () => handleCancel(rowData)
           },
-          '作废'
+          () => '作废'
         )
       ])
   }
@@ -538,14 +611,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -570,6 +645,7 @@ onMounted(() => {
                 v-model="form.supplier_id"
                 placeholder="请选择"
                 filterable
+                :disabled="readonly"
                 style="width: 100%"
               >
                 <el-option
@@ -588,6 +664,7 @@ onMounted(() => {
                 type="date"
                 value-format="YYYY-MM-DD"
                 placeholder="请选择"
+                :disabled="readonly"
                 style="width: 100%"
               />
             </el-form-item>
@@ -599,13 +676,19 @@ onMounted(() => {
                 type="date"
                 value-format="YYYY-MM-DD"
                 placeholder="请选择"
+                :disabled="readonly"
                 style="width: 100%"
               />
             </el-form-item>
           </el-col>
           <el-col :span="24">
             <el-form-item label="备注">
-              <el-input v-model="form.remark" type="textarea" :rows="2" />
+              <el-input
+                v-model="form.remark"
+                type="textarea"
+                :rows="2"
+                :disabled="readonly"
+              />
             </el-form-item>
           </el-col>
         </el-row>
@@ -613,7 +696,7 @@ onMounted(() => {
         <el-form-item label="明细列表">
           <div style="width: 100%">
             <el-table :data="form.items" border size="small">
-              <el-table-column label="物料" min-width="200">
+              <el-table-column label="物料" width="200">
                 <template #default="{ $index }">
                   <el-select-v2
                     v-model="form.items[$index].material_id"
@@ -626,8 +709,9 @@ onMounted(() => {
                     popper-class="material-select-v2-popper"
                     placeholder="请输入物料编码/名称搜索"
                     style="width: 100%"
+                    :disabled="readonly"
                     @change="onMaterialChange($index)"
-                    @remote-method="onMaterialRemoteSearch"
+                    :remote-method="onMaterialRemoteSearch"
                     @end-reached="onMaterialEndReached"
                   >
                     <template #footer>
@@ -672,6 +756,7 @@ onMounted(() => {
                     :min="0"
                     :precision="2"
                     size="small"
+                    :disabled="readonly"
                     style="width: 100%"
                     @change="calcItemAmount(form.items[$index])"
                   />
@@ -679,24 +764,31 @@ onMounted(() => {
               </el-table-column>
               <el-table-column label="单价" width="130">
                 <template #default="{ $index }">
-                  <el-input-number
-                    v-model="form.items[$index].unit_price"
-                    :min="0"
-                    :precision="2"
-                    size="small"
-                    style="width: 100%"
-                    @change="calcItemAmount(form.items[$index])"
-                  />
+                  <el-tooltip
+                    :disabled="!form.items[$index].price_locked"
+                    content="已生成入库单，单价锁定；如需调价请在入库单中修改"
+                    placement="top"
+                  >
+                    <el-input-number
+                      v-model="form.items[$index].unit_price"
+                      :min="0"
+                      :precision="2"
+                      size="small"
+                      :disabled="readonly || !!form.items[$index].price_locked"
+                      style="width: 100%"
+                      @change="calcItemAmount(form.items[$index])"
+                    />
+                  </el-tooltip>
                 </template>
               </el-table-column>
-              <el-table-column label="金额" width="130">
+              <el-table-column label="金额" min-width="130">
                 <template #default="{ $index }">
                   <span>{{
                     form.items[$index].amount?.toFixed(2) || '0.00'
                   }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80">
+              <el-table-column v-if="!readonly" label="操作" width="80">
                 <template #default="{ $index }">
                   <el-button
                     link
@@ -715,7 +807,12 @@ onMounted(() => {
                 justify-content: space-between;
               "
             >
-              <el-button link type="primary" size="small" @click="addItem"
+              <el-button
+                v-if="!readonly"
+                link
+                type="primary"
+                size="small"
+                @click="addItem"
                 >+ 添加一行</el-button
               >
               <span style="font-weight: bold">合计：{{ totalAmount }}</span>
@@ -724,8 +821,14 @@ onMounted(() => {
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submitForm"
+        <el-button @click="dialogVisible = false">{{
+          readonly ? '关闭' : '取消'
+        }}</el-button>
+        <el-button
+          v-if="!readonly"
+          type="primary"
+          :loading="saving"
+          @click="submitForm"
           >确定</el-button
         >
       </template>

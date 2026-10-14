@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
 import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
 import { Delete, Loading } from '@element-plus/icons-vue'
@@ -18,11 +18,14 @@ import type { StocktakeItem } from '@/types/inventory/stocktake'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'InvStocktake' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -267,6 +270,22 @@ async function openEdit(row: any) {
 }
 
 async function submitForm() {
+  if (!form.stocktake_date) {
+    ElMessage.warning('请选择盘点日期')
+    return
+  }
+  const validRows = form.items.filter((it) => it.material_id)
+  if (validRows.length === 0) {
+    ElMessage.warning('请至少添加一条盘点明细')
+    return
+  }
+  for (const it of validRows) {
+    const actual = parseFloat(String(it.actual_qty))
+    if (isNaN(actual) || actual < 0) {
+      ElMessage.warning(`物料「${it.material_name || ''}」实盘数量不能小于 0`)
+      return
+    }
+  }
   saving.value = true
   try {
     const itemsPayload = form.items.map((it) => ({
@@ -358,7 +377,7 @@ function canCancel(row: any) {
   return row.status === 'pending'
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   {
     key: 'stocktake_no',
     dataKey: 'stocktake_no',
@@ -517,14 +536,16 @@ onMounted(async () => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -564,7 +585,7 @@ onMounted(async () => {
         <el-form-item label="盘点明细">
           <div style="width: 100%">
             <el-table :data="form.items" border size="small">
-              <el-table-column label="物料" min-width="180">
+              <el-table-column label="物料" width="180">
                 <template #default="{ $index }">
                   <el-select-v2
                     v-model="form.items[$index].material_id"
@@ -577,7 +598,7 @@ onMounted(async () => {
                     popper-class="material-select-v2-popper"
                     placeholder="请选择物料"
                     style="width: 100%"
-                    @remote-method="onMaterialRemoteSearch"
+                    :remote-method="onMaterialRemoteSearch"
                     @end-reached="onMaterialEndReached"
                     @change="onMaterialChange($index)"
                   >
@@ -665,7 +686,7 @@ onMounted(async () => {
                   />
                 </template>
               </el-table-column>
-              <el-table-column label="差异金额" width="110">
+              <el-table-column label="差异金额" min-width="110">
                 <template #default="{ $index }">
                   <span>{{
                     form.items[$index].diff_amount?.toFixed(2) || '0.00'

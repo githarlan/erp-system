@@ -1,20 +1,34 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, h } from 'vue'
+import { ref, reactive, computed, onMounted, h, nextTick } from 'vue'
 import { ElMessage, ElTag } from 'element-plus'
+import { Loading } from '@element-plus/icons-vue'
 import { getArBillList } from '@/api/finance'
 import { customerList } from '@/api/basic'
 import type { TagMap } from '@/types/common/global'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'FinanceArBill' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
+
+// 客户下拉（虚拟滚动 + 分页 + 远程搜索）
 const customerOptions = ref<any[]>([])
+const customerPage = ref(1)
+const customerPageSize = 50
+const customerHasMore = ref(true)
+const customerLoading = ref(false)
+const customerAppending = ref(false)
+const customerV2Options = computed(() =>
+  customerOptions.value.map((c) => ({ value: c.id, label: c.name }))
+)
 
 const query = reactive({
   keyword: '',
@@ -57,19 +71,92 @@ function resetQuery() {
   loadList()
 }
 
-async function loadCustomers() {
-  try {
-    const data: any = await customerList({ page: 1, page_size: 9999 })
-    customerOptions.value = data?.list || []
-  } catch {
+async function loadCustomer(keyword = '', append = false) {
+  if (customerLoading.value || customerAppending.value) return
+  if (!append) {
+    customerPage.value = 1
     customerOptions.value = []
+    customerHasMore.value = true
+    customerLoading.value = true
+  } else {
+    customerAppending.value = true
+  }
+  if (!customerHasMore.value) {
+    customerLoading.value = false
+    customerAppending.value = false
+    return
+  }
+  try {
+    const data: any = await customerList({
+      keyword,
+      page: customerPage.value,
+      page_size: customerPageSize,
+      status: 1
+    })
+    const pageData: any[] = data?.list || data?.records || data || []
+    customerOptions.value = append
+      ? [...customerOptions.value, ...pageData]
+      : pageData
+    customerHasMore.value =
+      customerPage.value * customerPageSize < (data?.total || 0)
+    customerPage.value++
+  } catch {
+    customerOptions.value = append ? customerOptions.value : []
+    customerHasMore.value = false
+  } finally {
+    customerLoading.value = false
+    customerAppending.value = false
   }
 }
 
-const tableColumns = computed<any[]>(() => [
-  { key: 'bill_no', dataKey: 'bill_no', title: '对账单号', width: 180, resizable: true },
-  { key: 'customer_name', dataKey: 'customer_name', title: '客户', width: 160, resizable: true },
-  { key: 'bill_date', dataKey: 'bill_date', title: '账单日期', width: 120, resizable: true },
+function onCustomerRemoteSearch(q: string) {
+  loadCustomer(q, false)
+}
+
+function onCustomerEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.customer-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadCustomer('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.customer-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
+}
+
+// 选中客户后自动查询并回到第 1 页
+function onCustomerFilterChange() {
+  query.page = 1
+  loadList()
+}
+
+const tableColumns = useAutoFillColumns(tableWidth, [
+  {
+    key: 'bill_no',
+    dataKey: 'bill_no',
+    title: '对账单号',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'customer_name',
+    dataKey: 'customer_name',
+    title: '客户',
+    width: 160,
+    resizable: true
+  },
+  {
+    key: 'bill_date',
+    dataKey: 'bill_date',
+    title: '账单日期',
+    width: 120,
+    resizable: true
+  },
   {
     key: 'total_amount',
     dataKey: 'total_amount',
@@ -114,8 +201,20 @@ const tableColumns = computed<any[]>(() => [
         () => statusMap[rowData.status]?.label || rowData.status
       )
   },
-  { key: 'remark', dataKey: 'remark', title: '备注', width: 200, resizable: true },
-  { key: 'create_time', dataKey: 'create_time', title: '创建时间', width: 170, resizable: true }
+  {
+    key: 'remark',
+    dataKey: 'remark',
+    title: '备注',
+    width: 200,
+    resizable: true
+  },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 170,
+    resizable: true
+  }
 ])
 
 const exportColumns: ExportColumn[] = [
@@ -158,7 +257,7 @@ async function exportExcel() {
 }
 
 onMounted(() => {
-  loadCustomers()
+  loadCustomer('')
   loadList()
 })
 </script>
@@ -175,20 +274,50 @@ onMounted(() => {
         />
       </el-form-item>
       <el-form-item label="客户">
-        <el-select
+        <el-select-v2
           v-model="query.customer_id"
-          placeholder="全部"
-          clearable
-          style="width: 160px"
+          :options="customerV2Options"
           filterable
+          remote
+          remote-show-suffix
+          clearable
+          :loading="customerLoading"
+          popper-class="customer-select-v2-popper"
+          placeholder="全部"
+          style="width: 180px"
+          :remote-method="onCustomerRemoteSearch"
+          @end-reached="onCustomerEndReached"
+          @change="onCustomerFilterChange"
+          @clear="onCustomerFilterChange"
         >
-          <el-option
-            v-for="c in customerOptions"
-            :key="c.id"
-            :label="c.name"
-            :value="c.id"
-          />
-        </el-select>
+          <template #footer>
+            <div
+              v-if="customerAppending"
+              style="
+                padding: 8px 0;
+                text-align: center;
+                color: #909399;
+                font-size: 13px;
+              "
+            >
+              <el-icon class="is-loading" style="vertical-align: middle"
+                ><Loading
+              /></el-icon>
+              <span style="margin-left: 6px">加载中...</span>
+            </div>
+            <div
+              v-else-if="!customerHasMore && customerOptions.length > 0"
+              style="
+                padding: 8px 0;
+                text-align: center;
+                color: #c0c4cc;
+                font-size: 13px;
+              "
+            >
+              没有更多了
+            </div>
+          </template>
+        </el-select-v2>
       </el-form-item>
       <el-form-item label="状态">
         <el-select
@@ -215,14 +344,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -243,5 +374,11 @@ onMounted(() => {
   .toolbar {
     margin: 12px 0;
   }
+}
+</style>
+
+<style lang="scss">
+.customer-select-v2-popper {
+  z-index: 3000 !important;
 }
 </style>

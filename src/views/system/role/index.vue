@@ -27,6 +27,8 @@ import type {
 import type { MenuItem } from '@/types/system/menu'
 import { usePermission } from '@/composables/usePermission'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 
@@ -39,6 +41,7 @@ const tableWidth = useTableWidth()
 const CACHE_KEY = 'page:system:role:query'
 
 const list = ref<RoleItem[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -207,11 +210,29 @@ async function submitPerm() {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
-  { key: 'name', dataKey: 'name', title: '角色名称', width: 160, resizable: true },
-  { key: 'code', dataKey: 'code', title: '角色编码', width: 160, resizable: true },
-  { key: 'description', dataKey: 'description', title: '角色描述', width: 200, resizable: true },
+  {
+    key: 'name',
+    dataKey: 'name',
+    title: '角色名称',
+    width: 160,
+    resizable: true
+  },
+  {
+    key: 'code',
+    dataKey: 'code',
+    title: '角色编码',
+    width: 160,
+    resizable: true
+  },
+  {
+    key: 'description',
+    dataKey: 'description',
+    title: '角色描述',
+    width: 200,
+    resizable: true
+  },
   {
     key: 'status',
     dataKey: 'status',
@@ -223,7 +244,13 @@ const tableColumns = computed<any[]>(() => [
         rowData.status === 1 ? '启用' : '禁用'
       )
   },
-  { key: 'create_time', dataKey: 'create_time', title: '创建时间', width: 180, resizable: true },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '创建时间',
+    width: 180,
+    resizable: true
+  },
   {
     key: 'actions',
     dataKey: 'actions',
@@ -233,9 +260,36 @@ const tableColumns = computed<any[]>(() => [
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
       h('div', { class: 'table-actions' }, [
-        h(ElButton, { link: true, type: 'primary', disabled: !canEdit.value, onClick: () => openEdit(rowData) }, () => '编辑'),
-        h(ElButton, { link: true, type: 'warning', disabled: !canEdit.value, onClick: () => openPerm(rowData) }, () => '分配权限'),
-        h(ElButton, { link: true, type: 'danger', disabled: !canEdit.value, onClick: () => handleDelete(rowData) }, () => '删除')
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'primary',
+            disabled: !canEdit.value,
+            onClick: () => openEdit(rowData)
+          },
+          () => '编辑'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'warning',
+            disabled: !canEdit.value,
+            onClick: () => openPerm(rowData)
+          },
+          () => '分配权限'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'danger',
+            disabled: !canEdit.value,
+            onClick: () => handleDelete(rowData)
+          },
+          () => '删除'
+        )
       ])
   }
 ])
@@ -333,14 +387,16 @@ onBeforeUnmount(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"

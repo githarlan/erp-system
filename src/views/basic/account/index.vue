@@ -26,6 +26,8 @@ import type {
 } from '@/types/basic/account'
 import { usePermission } from '@/composables/usePermission'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 
@@ -38,6 +40,7 @@ const tableWidth = useTableWidth()
 const CACHE_KEY = 'page:basic:account:query'
 
 const list = ref<AccountItem[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -195,10 +198,22 @@ async function handleDelete(row: any) {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
-  { key: 'code', dataKey: 'code', title: '账户编码', width: 140, resizable: true },
-  { key: 'name', dataKey: 'name', title: '账户名称', width: 160, resizable: true },
+  {
+    key: 'code',
+    dataKey: 'code',
+    title: '账户编码',
+    width: 140,
+    resizable: true
+  },
+  {
+    key: 'name',
+    dataKey: 'name',
+    title: '账户名称',
+    width: 160,
+    resizable: true
+  },
   {
     key: 'type',
     dataKey: 'type',
@@ -214,7 +229,13 @@ const tableColumns = computed<any[]>(() => [
             : '其他'
       )
   },
-  { key: 'bank_name', dataKey: 'bank_name', title: '开户行', width: 140, resizable: true },
+  {
+    key: 'bank_name',
+    dataKey: 'bank_name',
+    title: '开户行',
+    width: 140,
+    resizable: true
+  },
   {
     key: 'bank_account',
     dataKey: 'bank_account',
@@ -222,8 +243,20 @@ const tableColumns = computed<any[]>(() => [
     width: 160,
     resizable: true
   },
-  { key: 'holder', dataKey: 'holder', title: '开户人', width: 120, resizable: true },
-  { key: 'currency', dataKey: 'currency', title: '币种', width: 80, resizable: true },
+  {
+    key: 'holder',
+    dataKey: 'holder',
+    title: '开户人',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'currency',
+    dataKey: 'currency',
+    title: '币种',
+    width: 80,
+    resizable: true
+  },
   {
     key: 'opening_balance',
     dataKey: 'opening_balance',
@@ -231,7 +264,13 @@ const tableColumns = computed<any[]>(() => [
     width: 120,
     resizable: true
   },
-  { key: 'balance', dataKey: 'balance', title: '当前余额', width: 120, resizable: true },
+  {
+    key: 'balance',
+    dataKey: 'balance',
+    title: '当前余额',
+    width: 120,
+    resizable: true
+  },
   {
     key: 'status',
     dataKey: 'status',
@@ -252,8 +291,26 @@ const tableColumns = computed<any[]>(() => [
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
       h('div', { class: 'table-actions' }, [
-        h(ElButton, { link: true, type: 'primary', disabled: !canEdit.value, onClick: () => openEdit(rowData) }, () => '编辑'),
-        h(ElButton, { link: true, type: 'danger', disabled: !canEdit.value, onClick: () => handleDelete(rowData) }, () => '删除')
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'primary',
+            disabled: !canEdit.value,
+            onClick: () => openEdit(rowData)
+          },
+          () => '编辑'
+        ),
+        h(
+          ElButton,
+          {
+            link: true,
+            type: 'danger',
+            disabled: !canEdit.value,
+            onClick: () => handleDelete(rowData)
+          },
+          () => '删除'
+        )
       ])
   }
 ])
@@ -362,14 +419,16 @@ onBeforeUnmount(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"

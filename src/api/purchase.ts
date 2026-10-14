@@ -6,8 +6,8 @@ export function getOrderList(params: any) {
   return request.get('/purchase/order/list', { params })
 }
 
-export function getOrderShow(id: number) {
-  return request.get('/purchase/order/show', { params: { id } })
+export function getOrderShow(id: number, extraParams?: Record<string, any>) {
+  return request.get('/purchase/order/show', { params: { id, ...extraParams } })
 }
 
 export function createOrder(data: any) {

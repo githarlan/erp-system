@@ -1,19 +1,33 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, h } from 'vue'
+import { ref, reactive, computed, onMounted, h, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
+import { Loading } from '@element-plus/icons-vue'
 import { getCashFlowList } from '@/api/finance'
 import { accountList } from '@/api/basic'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'FinanceCashFlow' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
+
+// 账户下拉（虚拟滚动 + 分页 + 远程搜索）
 const accountOptions = ref<any[]>([])
+const accountPage = ref(1)
+const accountPageSize = 50
+const accountHasMore = ref(true)
+const accountLoading = ref(false)
+const accountAppending = ref(false)
+const accountV2Options = computed(() =>
+  accountOptions.value.map((a) => ({ value: a.id, label: a.account_name }))
+)
 
 const query = reactive({
   keyword: '',
@@ -63,18 +77,85 @@ function resetQuery() {
   loadList()
 }
 
-async function loadAccounts() {
-  try {
-    const data: any = await accountList({ page: 1, page_size: 9999 })
-    accountOptions.value = data?.list || []
-  } catch {
+async function loadAccount(keyword = '', append = false) {
+  if (accountLoading.value || accountAppending.value) return
+  if (!append) {
+    accountPage.value = 1
     accountOptions.value = []
+    accountHasMore.value = true
+    accountLoading.value = true
+  } else {
+    accountAppending.value = true
+  }
+  if (!accountHasMore.value) {
+    accountLoading.value = false
+    accountAppending.value = false
+    return
+  }
+  try {
+    const data: any = await accountList({
+      keyword,
+      page: accountPage.value,
+      page_size: accountPageSize,
+      status: 1
+    })
+    const pageData: any[] = data?.list || data?.records || data || []
+    accountOptions.value = append
+      ? [...accountOptions.value, ...pageData]
+      : pageData
+    accountHasMore.value =
+      accountPage.value * accountPageSize < (data?.total || 0)
+    accountPage.value++
+  } catch {
+    accountOptions.value = append ? accountOptions.value : []
+    accountHasMore.value = false
+  } finally {
+    accountLoading.value = false
+    accountAppending.value = false
   }
 }
 
-const tableColumns = computed<any[]>(() => [
-  { key: 'flow_no', dataKey: 'flow_no', title: '流水号', width: 180, resizable: true },
-  { key: 'account_name', dataKey: 'account_name', title: '账户', width: 140, resizable: true },
+function onAccountRemoteSearch(q: string) {
+  loadAccount(q, false)
+}
+
+function onAccountEndReached(direction: string) {
+  if (direction !== 'bottom') return
+  const scrollEl = document.querySelector(
+    '.account-select-v2-popper .el-vl__window'
+  ) as HTMLElement | null
+  const savedScrollTop = scrollEl?.scrollTop || 0
+  loadAccount('', true).then(() => {
+    nextTick(() => {
+      const el = document.querySelector(
+        '.account-select-v2-popper .el-vl__window'
+      ) as HTMLElement | null
+      if (el) el.scrollTop = savedScrollTop
+    })
+  })
+}
+
+// 选中账户后自动查询并回到第 1 页
+function onAccountFilterChange() {
+  query.page = 1
+  loadList()
+}
+
+const tableColumns = useAutoFillColumns(tableWidth, [
+  {
+    key: 'flow_no',
+    dataKey: 'flow_no',
+    title: '流水号',
+    width: 180,
+    resizable: true
+  },
+  {
+    key: 'account_name',
+    dataKey: 'account_name',
+    title: '账户',
+    width: 140,
+    resizable: true
+  },
   {
     key: 'flow_type',
     dataKey: 'flow_type',
@@ -84,7 +165,13 @@ const tableColumns = computed<any[]>(() => [
     cellRenderer: ({ rowData }: any) =>
       h('span', typeMap[rowData.flow_type] || rowData.flow_type)
   },
-  { key: 'biz_no', dataKey: 'biz_no', title: '业务单号', width: 160, resizable: true },
+  {
+    key: 'biz_no',
+    dataKey: 'biz_no',
+    title: '业务单号',
+    width: 160,
+    resizable: true
+  },
   {
     key: 'counterparty',
     dataKey: 'counterparty',
@@ -127,8 +214,20 @@ const tableColumns = computed<any[]>(() => [
     cellRenderer: ({ rowData }: any) =>
       h('span', parseFloat(rowData.balance ?? 0).toFixed(2))
   },
-  { key: 'remark', dataKey: 'remark', title: '备注', width: 200, resizable: true },
-  { key: 'create_time', dataKey: 'create_time', title: '时间', width: 170, resizable: true }
+  {
+    key: 'remark',
+    dataKey: 'remark',
+    title: '备注',
+    width: 200,
+    resizable: true
+  },
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '时间',
+    width: 170,
+    resizable: true
+  }
 ])
 
 const exportColumns: ExportColumn[] = [
@@ -172,7 +271,7 @@ async function exportExcel() {
 }
 
 onMounted(() => {
-  loadAccounts()
+  loadAccount('')
   loadList()
 })
 </script>
@@ -189,19 +288,50 @@ onMounted(() => {
         />
       </el-form-item>
       <el-form-item label="账户">
-        <el-select
+        <el-select-v2
           v-model="query.account_id"
-          placeholder="全部"
+          :options="accountV2Options"
+          filterable
+          remote
+          remote-show-suffix
           clearable
-          style="width: 160px"
+          :loading="accountLoading"
+          popper-class="account-select-v2-popper"
+          placeholder="全部"
+          style="width: 180px"
+          :remote-method="onAccountRemoteSearch"
+          @end-reached="onAccountEndReached"
+          @change="onAccountFilterChange"
+          @clear="onAccountFilterChange"
         >
-          <el-option
-            v-for="a in accountOptions"
-            :key="a.id"
-            :label="a.account_name"
-            :value="a.id"
-          />
-        </el-select>
+          <template #footer>
+            <div
+              v-if="accountAppending"
+              style="
+                padding: 8px 0;
+                text-align: center;
+                color: #909399;
+                font-size: 13px;
+              "
+            >
+              <el-icon class="is-loading" style="vertical-align: middle"
+                ><Loading
+              /></el-icon>
+              <span style="margin-left: 6px">加载中...</span>
+            </div>
+            <div
+              v-else-if="!accountHasMore && accountOptions.length > 0"
+              style="
+                padding: 8px 0;
+                text-align: center;
+                color: #c0c4cc;
+                font-size: 13px;
+              "
+            >
+              没有更多了
+            </div>
+          </template>
+        </el-select-v2>
       </el-form-item>
       <el-form-item label="类型">
         <el-select
@@ -246,14 +376,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -274,5 +406,11 @@ onMounted(() => {
   .toolbar {
     margin: 12px 0;
   }
+}
+</style>
+
+<style lang="scss">
+.account-select-v2-popper {
+  z-index: 3000 !important;
 }
 </style>

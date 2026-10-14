@@ -26,6 +26,8 @@ import type {
 } from '@/types/system/user'
 import { usePermission } from '@/composables/usePermission'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 import { useUserStore } from '@/stores'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
@@ -44,6 +46,7 @@ function isSelf(row: UserItem) {
 const CACHE_KEY = 'page:system:user:query'
 
 const list = ref<UserItem[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -282,7 +285,7 @@ async function submitResetPwd() {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
   {
     key: 'username',
@@ -476,14 +479,16 @@ onBeforeUnmount(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -521,7 +526,7 @@ onBeforeUnmount(() => {
             popper-class="role-select-v2-popper"
             placeholder="请选择"
             style="width: 100%"
-            @remote-method="onRoleRemoteSearch"
+            :remote-method="onRoleRemoteSearch"
             @end-reached="onRoleEndReached"
           >
             <template #footer>

@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, markRaw, h } from 'vue'
+import { ref, reactive, onMounted, markRaw, h } from 'vue'
 import { ElMessage, ElMessageBox, ElButton } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import { getStockList, adjustStock } from '@/api/inventory'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'InvStock' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -55,7 +58,7 @@ async function loadList() {
 }
 
 function openAdjust(row: any) {
-  form.material_id = row.id ?? row.material_id
+  form.material_id = row.material_id ?? row.id
   form.material_code = row.material_code || row.code || ''
   form.material_name = row.material_name || row.name || ''
   form.qty = 0
@@ -67,6 +70,11 @@ function openAdjust(row: any) {
 async function submitAdjust() {
   if (!form.material_id) {
     ElMessage.warning('物料信息缺失')
+    return
+  }
+  const adjustQty = parseFloat(String(form.qty))
+  if (!adjustQty) {
+    ElMessage.warning('请输入调整数量（不能为0，正数入库、负数出库）')
     return
   }
   saving.value = true
@@ -87,8 +95,8 @@ async function submitAdjust() {
     )
     await adjustStock({
       material_id: form.material_id,
-      qty: parseFloat(String(form.qty)) || 0,
-      price: parseFloat(String(form.price)) || 0,
+      quantity: parseFloat(String(form.qty)) || 0,
+      unit_price: parseFloat(String(form.price)) || 0,
       remark: form.remark || undefined
     })
     ElMessage.success('操作成功')
@@ -101,7 +109,7 @@ async function submitAdjust() {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   {
     key: 'material_code',
     dataKey: 'material_code',
@@ -119,16 +127,16 @@ const tableColumns = computed<any[]>(() => [
   { key: 'spec', dataKey: 'spec', title: '规格', width: 140, resizable: true },
   { key: 'unit', dataKey: 'unit', title: '单位', width: 80, resizable: true },
   {
-    key: 'qty',
-    dataKey: 'qty',
+    key: 'quantity',
+    dataKey: 'quantity',
     title: '当前库存',
     width: 110,
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
       h(
         'span',
-        { style: (rowData.qty ?? 0) <= 0 ? { color: '#f56c6c' } : {} },
-        parseFloat(rowData.qty ?? 0).toFixed(2)
+        { style: (rowData.quantity ?? 0) <= 0 ? { color: '#f56c6c' } : {} },
+        parseFloat(rowData.quantity ?? 0).toFixed(2)
       )
   },
   {
@@ -141,22 +149,17 @@ const tableColumns = computed<any[]>(() => [
       h('span', parseFloat(rowData.cost_price ?? 0).toFixed(2))
   },
   {
-    key: 'stock_amount',
-    dataKey: 'stock_amount',
+    key: 'total_cost',
+    dataKey: 'total_cost',
     title: '库存金额',
     width: 110,
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
-      h(
-        'span',
-        parseFloat(
-          rowData.stock_amount ?? (rowData.qty || 0) * (rowData.cost_price || 0)
-        ).toFixed(2)
-      )
+      h('span', parseFloat(rowData.total_cost ?? 0).toFixed(2))
   },
   {
-    key: 'update_time',
-    dataKey: 'update_time',
+    key: 'last_update_time',
+    dataKey: 'last_update_time',
     title: '最后更新时间',
     width: 170,
     resizable: true
@@ -185,7 +188,7 @@ const exportColumns: ExportColumn[] = [
   { prop: 'spec', label: '规格' },
   { prop: 'unit', label: '单位' },
   {
-    prop: 'qty',
+    prop: 'quantity',
     label: '当前库存',
     formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
   },
@@ -195,12 +198,11 @@ const exportColumns: ExportColumn[] = [
     formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
   },
   {
-    prop: 'stock_amount',
+    prop: 'total_cost',
     label: '库存金额',
-    formatter: (r, v) =>
-      parseFloat(v ?? (r.qty || 0) * (r.cost_price || 0)).toFixed(2)
+    formatter: (_r, v) => parseFloat(v ?? 0).toFixed(2)
   },
-  { prop: 'update_time', label: '最后更新时间' }
+  { prop: 'last_update_time', label: '最后更新时间' }
 ]
 
 async function exportExcel() {
@@ -240,14 +242,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"

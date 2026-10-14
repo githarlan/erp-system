@@ -14,4 +14,6 @@ export type ReceiptItem = {
   unit_price: number
   /** 金额（quantity * unit_price，前端可算） */
   amount?: number
+  /** 订单剩余可入库数量（仅关联订单明细的行存在，用于输入上限与校验） */
+  remaining_qty?: number
 }

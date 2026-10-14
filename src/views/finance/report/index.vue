@@ -5,6 +5,7 @@ import { getApSummary, getArSummary, getAccountSummary } from '@/api/finance'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 
 defineOptions({ name: 'FinanceReport' })
 
@@ -46,7 +47,7 @@ async function loadAll() {
   }
 }
 
-const apColumns = computed<any[]>(() => [
+const apColumns = useAutoFillColumns(tableWidth, [
   {
     key: 'supplier_name',
     dataKey: 'supplier_name',
@@ -87,7 +88,7 @@ const apColumns = computed<any[]>(() => [
   }
 ])
 
-const arColumns = computed<any[]>(() => [
+const arColumns = useAutoFillColumns(tableWidth, [
   {
     key: 'customer_name',
     dataKey: 'customer_name',
@@ -128,7 +129,7 @@ const arColumns = computed<any[]>(() => [
   }
 ])
 
-const accColumns = computed<any[]>(() => [
+const accColumns = useAutoFillColumns(tableWidth, [
   {
     key: 'account_code',
     dataKey: 'account_code',
@@ -295,6 +296,7 @@ onMounted(loadAll)
       <template #header><b>应付汇总（按供应商）</b></template>
       <div class="table-wrapper">
         <el-table-v2
+          fixed
           :columns="apColumns"
           :data="apList"
           :width="tableWidth"
@@ -307,6 +309,7 @@ onMounted(loadAll)
       <template #header><b>应收汇总（按客户）</b></template>
       <div class="table-wrapper">
         <el-table-v2
+          fixed
           :columns="arColumns"
           :data="arList"
           :width="tableWidth"
@@ -319,6 +322,7 @@ onMounted(loadAll)
       <template #header><b>账户余额表</b></template>
       <div class="table-wrapper">
         <el-table-v2
+          fixed
           :columns="accColumns"
           :data="accList"
           :width="tableWidth"

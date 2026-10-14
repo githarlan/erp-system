@@ -53,6 +53,26 @@ body,
   font-weight: 600;
 }
 
+/* 禁止列被 flex 压缩：列宽超出表格时走横向滚动，而不是挤压其他列 */
+.el-table-v2 .el-table-v2__header-cell,
+.el-table-v2 .el-table-v2__row-cell {
+  flex-shrink: 0 !important;
+}
+
+/* 横向滚动条常显（默认透明，仅 hover 可见） */
+.el-table-v2 .el-vl__horizontal {
+  opacity: 1 !important;
+}
+
+.el-table-v2 .el-vl__horizontal .el-scrollbar__thumb {
+  background-color: rgba(144, 147, 153, 0.5);
+}
+
+body.col-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 /* 表格操作列按钮 */
 .table-actions {
   display: flex;

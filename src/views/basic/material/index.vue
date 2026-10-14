@@ -25,6 +25,8 @@ import type {
 } from '@/types/basic/material'
 import { usePermission } from '@/composables/usePermission'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 
@@ -37,6 +39,7 @@ const tableWidth = useTableWidth()
 const CACHE_KEY = 'page:basic:material:query'
 
 const list = ref<MaterialItem[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -184,7 +187,7 @@ async function handleDelete(row: any) {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
   {
     key: 'code',
@@ -359,14 +362,16 @@ onBeforeUnmount(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"

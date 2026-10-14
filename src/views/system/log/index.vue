@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount, h } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount, h } from 'vue'
 import { ElMessage, ElTag } from 'element-plus'
 import { logList } from '@/api/system'
 import type { LogItem } from '@/types/system/log'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 
@@ -14,6 +16,7 @@ const tableWidth = useTableWidth()
 const CACHE_KEY = 'page:system:log:query'
 
 const list = ref<LogItem[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 
@@ -57,13 +60,43 @@ async function loadList() {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
-  { key: 'username', dataKey: 'username', title: '用户', width: 120, resizable: true },
-  { key: 'module', dataKey: 'module', title: '模块', width: 120, resizable: true },
-  { key: 'action', dataKey: 'action', title: '操作', width: 120, resizable: true },
-  { key: 'method', dataKey: 'method', title: '方法', width: 80, resizable: true },
-  { key: 'url', dataKey: 'url', title: '请求地址', width: 220, resizable: true },
+  {
+    key: 'username',
+    dataKey: 'username',
+    title: '用户',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'module',
+    dataKey: 'module',
+    title: '模块',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'action',
+    dataKey: 'action',
+    title: '操作',
+    width: 120,
+    resizable: true
+  },
+  {
+    key: 'method',
+    dataKey: 'method',
+    title: '方法',
+    width: 80,
+    resizable: true
+  },
+  {
+    key: 'url',
+    dataKey: 'url',
+    title: '请求地址',
+    width: 220,
+    resizable: true
+  },
   { key: 'ip', dataKey: 'ip', title: 'IP', width: 140, resizable: true },
   {
     key: 'status',
@@ -76,8 +109,20 @@ const tableColumns = computed<any[]>(() => [
         rowData.status === 1 ? '成功' : '失败'
       )
   },
-  { key: 'duration', dataKey: 'duration', title: '耗时(ms)', width: 90, resizable: true },
-  { key: 'created_at', dataKey: 'created_at', title: '操作时间', width: 180, resizable: true }
+  {
+    key: 'duration',
+    dataKey: 'duration',
+    title: '耗时(ms)',
+    width: 90,
+    resizable: true
+  },
+  {
+    key: 'created_at',
+    dataKey: 'created_at',
+    title: '操作时间',
+    width: 180,
+    resizable: true
+  }
 ])
 
 const exportColumns: ExportColumn[] = [
@@ -200,14 +245,16 @@ onBeforeUnmount(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"

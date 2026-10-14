@@ -445,6 +445,10 @@ function handleCommand(cmd: string) {
   margin-bottom: 10px;
   flex-shrink: 0;
 }
+/* 当前激活的标签页：白色背景，与非激活标签（透出灰色页面底色）区分 */
+.layout-tabs :deep(.el-tabs__item.is-active) {
+  background: #fff;
+}
 .page-content {
   flex: 1;
   min-height: 0;

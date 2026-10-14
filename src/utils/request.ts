@@ -4,6 +4,7 @@ import axios, {
 } from 'axios'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores'
+import { convertUtcTimes } from '@/utils/datetime'
 
 interface PendingTask {
   /** 被挂起的请求 config（用于重试） */
@@ -17,7 +18,8 @@ interface PendingTask {
 let isRefreshing = false
 let pendingQueue: PendingTask[] = []
 
-const getBaseURL = () => import.meta.env.VITE_API_BASE_URL || 'http://192.168.0.183:85/api'
+const getBaseURL = () =>
+  import.meta.env.VITE_API_BASE_URL || 'http://192.168.0.183:85/api'
 
 const request = axios.create({
   baseURL: getBaseURL(),
@@ -55,7 +57,9 @@ request.interceptors.response.use(
     const res = response.data
     const code = res?.code
     if (code === 0 || code === 200 || code === undefined) {
-      return res?.data !== undefined ? res.data : res
+      const payload = res?.data !== undefined ? res.data : res
+      // 后端时间统一存 UTC，这里递归转为浏览器本地时区后再交给页面
+      return convertUtcTimes(payload)
     }
     if (code === 401) {
       const userStore = useUserStore()

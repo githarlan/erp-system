@@ -8,11 +8,14 @@ import type { TagMap } from '@/types/common/global'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'FinanceReceipt' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -114,8 +117,21 @@ function openCreate() {
 }
 
 async function submitForm() {
-  if (!form.customer_id || !form.account_id || form.amount <= 0) {
-    ElMessage.warning('客户、账户、金额均必填，金额须大于 0')
+  if (!form.customer_id) {
+    ElMessage.warning('请选择客户')
+    return
+  }
+  if (!form.account_id) {
+    ElMessage.warning('请选择收款账户')
+    return
+  }
+  const amount = parseFloat(String(form.amount)) || 0
+  if (amount <= 0) {
+    ElMessage.warning('收款金额必须大于 0')
+    return
+  }
+  if (!form.receipt_date) {
+    ElMessage.warning('请选择收款日期')
     return
   }
   saving.value = true
@@ -255,7 +271,7 @@ function onAccountEndReached(direction: string) {
   })
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   {
     key: 'receipt_no',
     dataKey: 'receipt_no',
@@ -431,14 +447,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -468,7 +486,7 @@ onMounted(() => {
             popper-class="customer-select-v2-popper"
             placeholder="请选择"
             style="width: 100%"
-            @remote-method="onCustomerRemoteSearch"
+            :remote-method="onCustomerRemoteSearch"
             @end-reached="onCustomerEndReached"
           >
             <template #footer>
@@ -512,7 +530,7 @@ onMounted(() => {
             popper-class="account-select-v2-popper"
             placeholder="请选择"
             style="width: 100%"
-            @remote-method="onAccountRemoteSearch"
+            :remote-method="onAccountRemoteSearch"
             @end-reached="onAccountEndReached"
           >
             <template #footer>

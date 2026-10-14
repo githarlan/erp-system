@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, h } from 'vue'
+import { ref, reactive, onMounted, h } from 'vue'
 import { ElMessage, ElTag } from 'element-plus'
 import { getFlowList } from '@/api/inventory'
 import type { TagMap } from '@/types/common/global'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'InvStockFlow' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 
@@ -55,8 +58,14 @@ async function loadList() {
   }
 }
 
-const tableColumns = computed<any[]>(() => [
-  { key: 'create_time', dataKey: 'create_time', title: '时间', width: 170, resizable: true },
+const tableColumns = useAutoFillColumns(tableWidth, [
+  {
+    key: 'create_time',
+    dataKey: 'create_time',
+    title: '时间',
+    width: 170,
+    resizable: true
+  },
   {
     key: 'flow_type',
     dataKey: 'flow_type',
@@ -70,7 +79,13 @@ const tableColumns = computed<any[]>(() => [
         () => flowTypeMap[rowData.flow_type]?.label || rowData.flow_type
       )
   },
-  { key: 'biz_no', dataKey: 'biz_no', title: '业务单据号', width: 180, resizable: true },
+  {
+    key: 'biz_no',
+    dataKey: 'biz_no',
+    title: '业务单据号',
+    width: 180,
+    resizable: true
+  },
   {
     key: 'material_code',
     dataKey: 'material_code',
@@ -140,7 +155,13 @@ const tableColumns = computed<any[]>(() => [
     cellRenderer: ({ rowData }: any) =>
       h('span', parseFloat(rowData.amount ?? 0).toFixed(2))
   },
-  { key: 'remark', dataKey: 'remark', title: '备注', width: 160, resizable: true }
+  {
+    key: 'remark',
+    dataKey: 'remark',
+    title: '备注',
+    width: 160,
+    resizable: true
+  }
 ])
 
 const exportColumns: ExportColumn[] = [
@@ -237,14 +258,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"

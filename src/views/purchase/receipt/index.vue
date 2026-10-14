@@ -10,24 +10,28 @@ import {
   deleteReceipt,
   confirmReceipt
 } from '@/api/purchase'
-import { supplierList, materialList } from '@/api/basic'
-import { getOrderList } from '@/api/purchase'
+import { supplierList } from '@/api/basic'
+import { getOrderList, getOrderShow } from '@/api/purchase'
 import type { TagMap } from '@/types/common/global'
 import type { ReceiptItem } from '@/types/purchase/receipt'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
+import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
+import { useTableHeight } from '@/composables/useTableHeight'
 
 defineOptions({ name: 'PurchaseReceipt' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const tableHeight = useTableHeight(list)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
-const dialogType = ref<'create' | 'edit'>('create')
+const dialogType = ref<'create' | 'edit' | 'view'>('create')
+const readonly = computed(() => dialogType.value === 'view')
 
 const supplierOptions = ref<any[]>([])
 const supplierPage = ref(1)
@@ -35,13 +39,6 @@ const supplierPageSize = 50
 const supplierHasMore = ref(true)
 const supplierLoading = ref(false)
 const supplierAppending = ref(false)
-
-const materialOptions = ref<any[]>([])
-const materialPage = ref(1)
-const materialPageSize = 50
-const materialHasMore = ref(true)
-const materialLoading = ref(false)
-const materialAppending = ref(false)
 
 const orderOptions = ref<any[]>([])
 const orderPage = ref(1)
@@ -52,12 +49,6 @@ const orderAppending = ref(false)
 
 const supplierV2Options = computed(() =>
   supplierOptions.value.map((s) => ({ value: s.id, label: s.name }))
-)
-const materialV2Options = computed(() =>
-  materialOptions.value.map((m) => ({
-    value: m.id,
-    label: m.code ? `${m.code} - ${m.name}` : m.name
-  }))
 )
 const orderV2Options = computed(() =>
   orderOptions.value.map((o) => ({ value: o.id, label: o.order_no }))
@@ -122,31 +113,44 @@ const totalAmount = computed(() => {
   return sum.toFixed(2)
 })
 
-function addItem() {
-  form.items.push({ material_id: 0, quantity: 0, unit_price: 0, amount: 0 })
-}
-
 function removeItem(idx: number) {
   form.items.splice(idx, 1)
-}
-
-function onMaterialChange(idx: number) {
-  const mat = materialOptions.value.find(
-    (m) => m.id === form.items[idx].material_id
-  )
-  if (mat) {
-    form.items[idx].material_name = mat.name
-    if (!form.items[idx].unit_price) {
-      form.items[idx].unit_price = mat.price || 0
-    }
-    calcItemAmount(form.items[idx])
-  }
 }
 
 async function onOrderChange(orderId: number) {
   const order = orderOptions.value.find((o) => o.id === orderId)
   if (order) {
     form.supplier_id = order.supplier_id
+  }
+  // 未选订单时清空明细，明细只能由订单带入
+  if (!orderId) {
+    form.items = []
+    return
+  }
+  try {
+    const data: any = await getOrderShow(orderId)
+    const rawItems: any[] = data?.items || []
+    // 只带出还有剩余可入库数量的物料，数量默认填剩余量
+    form.items = rawItems
+      .filter((it) => parseFloat(String(it.remaining_qty ?? 0)) > 0)
+      .map((it) => {
+        const remaining = parseFloat(String(it.remaining_qty ?? 0))
+        const unitPrice = parseFloat(String(it.unit_price || 0))
+        return {
+          order_item_id: it.id,
+          material_id: it.material_id,
+          material_name: it.material_name,
+          quantity: parseFloat(remaining.toFixed(2)),
+          unit_price: unitPrice,
+          amount: parseFloat((remaining * unitPrice).toFixed(2)),
+          remaining_qty: parseFloat(remaining.toFixed(2))
+        }
+      })
+    if (form.items.length === 0) {
+      ElMessage.warning('该订单所有物料均已入库完成')
+    }
+  } catch {
+    form.items = []
   }
 }
 
@@ -208,64 +212,6 @@ function onSupplierEndReached(direction: string) {
   })
 }
 
-async function loadMaterial(keyword = '', append = false) {
-  if (materialLoading.value || materialAppending.value) return
-  if (!append) {
-    materialPage.value = 1
-    materialOptions.value = []
-    materialHasMore.value = true
-    materialLoading.value = true
-  } else {
-    materialAppending.value = true
-  }
-  if (!materialHasMore.value) {
-    materialLoading.value = false
-    materialAppending.value = false
-    return
-  }
-  try {
-    const data: any = await materialList({
-      keyword,
-      page: materialPage.value,
-      page_size: materialPageSize,
-      status: 1
-    })
-    const pageData: any[] = data?.list || data?.records || data || []
-    materialOptions.value = append
-      ? [...materialOptions.value, ...pageData]
-      : pageData
-    materialHasMore.value =
-      materialPage.value * materialPageSize < (data?.total || 0)
-    materialPage.value++
-  } catch {
-    materialOptions.value = append ? materialOptions.value : []
-    materialHasMore.value = false
-  } finally {
-    materialLoading.value = false
-    materialAppending.value = false
-  }
-}
-
-function onMaterialRemoteSearch(query: string) {
-  loadMaterial(query, false)
-}
-
-function onMaterialEndReached(direction: string) {
-  if (direction !== 'bottom') return
-  const scrollEl = document.querySelector(
-    '.material-select-v2-popper .el-vl__window'
-  ) as HTMLElement | null
-  const savedScrollTop = scrollEl?.scrollTop || 0
-  loadMaterial('', true).then(() => {
-    nextTick(() => {
-      const el = document.querySelector(
-        '.material-select-v2-popper .el-vl__window'
-      ) as HTMLElement | null
-      if (el) el.scrollTop = savedScrollTop
-    })
-  })
-}
-
 async function loadOrder(keyword = '', append = false) {
   if (orderLoading.value || orderAppending.value) return
   if (!append) {
@@ -285,7 +231,9 @@ async function loadOrder(keyword = '', append = false) {
     const data: any = await getOrderList({
       keyword,
       page: orderPage.value,
-      page_size: orderPageSize
+      page_size: orderPageSize,
+      // 入库只能关联已审核或部分入库的采购订单
+      status: 'confirmed,partial'
     })
     const pageData: any[] = data?.list || data?.records || data || []
     orderOptions.value = append
@@ -340,23 +288,38 @@ async function loadList() {
   }
 }
 
+function todayStr() {
+  const d = new Date()
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${mm}-${dd}`
+}
+
 function openCreate() {
   dialogType.value = 'create'
   dialogTitle.value = '新增采购入库'
   resetForm()
-  addItem()
+  form.receipt_date = todayStr()
   loadOrder('')
   loadSupplier('')
-  loadMaterial('')
   dialogVisible.value = true
+}
+
+async function openView(row: any) {
+  dialogType.value = 'view'
+  dialogTitle.value = '查看采购入库'
+  await loadReceiptDetail(row)
 }
 
 async function openEdit(row: any) {
   dialogType.value = 'edit'
   dialogTitle.value = '编辑采购入库'
-  loadOrder('')
+  await loadReceiptDetail(row)
+}
+
+async function loadReceiptDetail(row: any) {
+  const ordersReady = loadOrder('')
   loadSupplier('')
-  loadMaterial('')
   try {
     const data: any = await getReceiptShow(row.id)
     Object.assign(form, {
@@ -366,30 +329,103 @@ async function openEdit(row: any) {
       receipt_date: data?.receipt_date ?? row.receipt_date,
       remark: data?.remark ?? row.remark ?? ''
     })
+    // 等订单下拉加载完后，若当前订单不在已加载的列表中，回填保证单号正常回显
+    await ordersReady
+    if (
+      form.order_id &&
+      !orderOptions.value.some((o: any) => o.id === form.order_id)
+    ) {
+      orderOptions.value.push({
+        id: form.order_id,
+        order_no: data?.order_no ?? row.order_no ?? '',
+        supplier_id: form.supplier_id
+      })
+    }
     const rawItems: any[] = data?.items || []
-    form.items = rawItems.map((it) => ({
-      id: it.id,
-      order_item_id: it.order_item_id,
-      material_id: it.material_id,
-      material_name: it.material_name,
-      quantity: parseFloat(String(it.quantity ?? 0)) || 0,
-      unit_price: parseFloat(String(it.unit_price ?? 0)) || 0,
-      amount: parseFloat(
-        (
-          parseFloat(String(it.quantity ?? 0)) *
-          parseFloat(String(it.unit_price ?? 0))
-        ).toFixed(2)
-      )
-    }))
-    if (form.items.length === 0) addItem()
+    // 关联采购订单时，拉取订单明细剩余可入库数量（排除当前入库单自身）
+    let remainMap: Record<number, number> = {}
+    // 按物料维度兜底（历史订单明细被重建过时，入库单里的 order_item_id 可能失效）
+    let remainByMaterial: Record<number, number> = {}
+    let orderItemIdByMaterial: Record<number, number> = {}
+    const orderIdForDetail = data?.order_id ?? row.order_id
+    if (orderIdForDetail) {
+      try {
+        const orderData: any = await getOrderShow(orderIdForDetail, {
+          exclude_receipt_id: data?.id ?? row.id
+        })
+        ;(orderData?.items || []).forEach((it: any) => {
+          const remain = parseFloat(String(it.remaining_qty ?? 0))
+          remainMap[it.id] = remain
+          remainByMaterial[it.material_id] = remain
+          orderItemIdByMaterial[it.material_id] = it.id
+        })
+      } catch {
+        remainMap = {}
+        remainByMaterial = {}
+        orderItemIdByMaterial = {}
+      }
+    }
+    form.items = rawItems.map((it) => {
+      const qty = parseFloat(String(it.quantity ?? 0)) || 0
+      const price = parseFloat(String(it.unit_price ?? 0)) || 0
+      // 优先按明细 ID 匹配；失效时按物料兜底重绑到新明细
+      let orderItemId = it.order_item_id
+      let remaining: number | undefined
+      if (orderItemId && remainMap[orderItemId] !== undefined) {
+        remaining = remainMap[orderItemId]
+      } else if (orderItemIdByMaterial[it.material_id] !== undefined) {
+        orderItemId = orderItemIdByMaterial[it.material_id]
+        remaining = remainByMaterial[it.material_id]
+      }
+      return {
+        id: it.id,
+        order_item_id: orderItemId,
+        material_id: it.material_id,
+        material_name: it.material_name,
+        quantity: qty,
+        unit_price: price,
+        amount: parseFloat((qty * price).toFixed(2)),
+        remaining_qty: remaining
+      }
+    })
   } catch {
     resetForm()
-    addItem()
   }
   dialogVisible.value = true
 }
 
 async function submitForm() {
+  // 提交前校验：订单必选、明细必须来自订单、数量不超过订单剩余可入库数量
+  if (!form.order_id) {
+    ElMessage.warning('请选择采购订单')
+    return
+  }
+  const validRows = form.items.filter((it) => it.material_id)
+  if (validRows.length === 0) {
+    ElMessage.warning('请至少填写一条入库明细')
+    return
+  }
+  for (const it of validRows) {
+    if (!it.order_item_id) {
+      ElMessage.warning('入库明细必须来自采购订单，请删除不在订单中的行')
+      return
+    }
+    const qty = parseFloat(String(it.quantity)) || 0
+    if (qty <= 0) {
+      ElMessage.warning('入库数量必须大于 0')
+      return
+    }
+    if (
+      it.order_item_id &&
+      it.remaining_qty !== undefined &&
+      qty > it.remaining_qty + 0.000001
+    ) {
+      ElMessage.warning(
+        `物料「${it.material_name || ''}」入库数量不能超过剩余可入库数量 ${it.remaining_qty}`
+      )
+      return
+    }
+  }
   saving.value = true
   try {
     const itemsPayload = form.items.map((it) => ({
@@ -465,7 +501,7 @@ function canConfirm(row: any) {
   return row.status === 'pending'
 }
 
-const tableColumns = computed<any[]>(() => [
+const tableColumns = useAutoFillColumns(tableWidth, [
   {
     key: 'receipt_no',
     dataKey: 'receipt_no',
@@ -539,16 +575,25 @@ const tableColumns = computed<any[]>(() => [
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
       h('div', { class: 'table-actions' }, [
-        h(
-          ElButton,
-          {
-            link: true,
-            type: 'primary',
-            disabled: !canEdit(rowData),
-            onClick: () => openEdit(rowData)
-          },
-          () => '编辑'
-        ),
+        canEdit(rowData)
+          ? h(
+              ElButton,
+              {
+                link: true,
+                type: 'primary',
+                onClick: () => openEdit(rowData)
+              },
+              () => '编辑'
+            )
+          : h(
+              ElButton,
+              {
+                link: true,
+                style: { color: '#722ed1' },
+                onClick: () => openView(rowData)
+              },
+              () => '查看'
+            ),
         h(
           ElButton,
           {
@@ -644,14 +689,16 @@ onMounted(() => {
 
     <div v-loading="loading" class="table-wrapper">
       <el-table-v2
+        fixed
         :columns="tableColumns"
         :data="list"
         :width="tableWidth"
-        :height="500"
+        :height="tableHeight"
       />
     </div>
 
     <el-pagination
+      v-if="total > 0"
       v-model:current-page="query.page"
       v-model:page-size="query.page_size"
       :total="total"
@@ -671,19 +718,19 @@ onMounted(() => {
       <el-form :model="form" label-width="100px">
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="采购订单">
+            <el-form-item label="采购订单" required>
               <el-select-v2
                 v-model="form.order_id"
                 :options="orderV2Options"
                 filterable
                 remote
                 remote-show-suffix
-                clearable
                 :loading="orderLoading"
                 popper-class="order-select-v2-popper"
                 placeholder="请选择"
                 style="width: 100%"
-                @remote-method="onOrderRemoteSearch"
+                :disabled="readonly"
+                :remote-method="onOrderRemoteSearch"
                 @end-reached="onOrderEndReached"
                 @change="onOrderChange"
               >
@@ -730,7 +777,8 @@ onMounted(() => {
                 popper-class="supplier-select-v2-popper"
                 placeholder="请选择"
                 style="width: 100%"
-                @remote-method="onSupplierRemoteSearch"
+                :disabled="readonly"
+                :remote-method="onSupplierRemoteSearch"
                 @end-reached="onSupplierEndReached"
               >
                 <template #footer>
@@ -771,12 +819,18 @@ onMounted(() => {
                 value-format="YYYY-MM-DD"
                 placeholder="请选择"
                 style="width: 100%"
+                :disabled="readonly"
               />
             </el-form-item>
           </el-col>
           <el-col :span="24">
             <el-form-item label="备注">
-              <el-input v-model="form.remark" type="textarea" :rows="2" />
+              <el-input
+                v-model="form.remark"
+                type="textarea"
+                :rows="2"
+                :disabled="readonly"
+              />
             </el-form-item>
           </el-col>
         </el-row>
@@ -784,55 +838,17 @@ onMounted(() => {
         <el-form-item label="明细列表">
           <div style="width: 100%">
             <el-table :data="form.items" border size="small">
-              <el-table-column label="物料" min-width="180">
+              <el-table-column label="物料" width="120">
                 <template #default="{ $index }">
-                  <el-select-v2
-                    v-model="form.items[$index].material_id"
-                    :options="materialV2Options"
-                    filterable
-                    remote
-                    remote-show-suffix
-                    clearable
-                    :loading="materialLoading"
-                    popper-class="material-select-v2-popper"
-                    placeholder="请选择物料"
-                    style="width: 100%"
-                    @remote-method="onMaterialRemoteSearch"
-                    @end-reached="onMaterialEndReached"
-                    @change="onMaterialChange($index)"
-                  >
-                    <template #footer>
-                      <div
-                        v-if="materialAppending"
-                        style="
-                          padding: 8px 0;
-                          text-align: center;
-                          color: #909399;
-                          font-size: 13px;
-                        "
-                      >
-                        <el-icon
-                          class="is-loading"
-                          style="vertical-align: middle"
-                          ><Loading
-                        /></el-icon>
-                        <span style="margin-left: 6px">加载中...</span>
-                      </div>
-                      <div
-                        v-else-if="
-                          !materialHasMore && materialOptions.length > 0
-                        "
-                        style="
-                          padding: 8px 0;
-                          text-align: center;
-                          color: #c0c4cc;
-                          font-size: 13px;
-                        "
-                      >
-                        没有更多了
-                      </div>
-                    </template>
-                  </el-select-v2>
+                  <span>{{ form.items[$index].material_name }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="剩余可入" width="90" align="center">
+                <template #default="{ $index }">
+                  <span v-if="form.items[$index].order_item_id">{{
+                    form.items[$index].remaining_qty
+                  }}</span>
+                  <span v-else style="color: #c0c4cc">—</span>
                 </template>
               </el-table-column>
               <el-table-column label="数量" width="120">
@@ -840,9 +856,15 @@ onMounted(() => {
                   <el-input-number
                     v-model="form.items[$index].quantity"
                     :min="0"
+                    :max="
+                      form.items[$index].remaining_qty !== undefined
+                        ? form.items[$index].remaining_qty
+                        : undefined
+                    "
                     :precision="2"
                     size="small"
                     style="width: 100%"
+                    :disabled="readonly"
                     @change="calcItemAmount(form.items[$index])"
                   />
                 </template>
@@ -854,19 +876,20 @@ onMounted(() => {
                     :min="0"
                     :precision="2"
                     size="small"
+                    :disabled="readonly || !!form.items[$index].order_item_id"
                     style="width: 100%"
                     @change="calcItemAmount(form.items[$index])"
                   />
                 </template>
               </el-table-column>
-              <el-table-column label="金额" width="130">
+              <el-table-column label="金额" min-width="130">
                 <template #default="{ $index }">
                   <span>{{
                     form.items[$index].amount?.toFixed(2) || '0.00'
                   }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80">
+              <el-table-column v-if="!readonly" label="操作" width="80">
                 <template #default="{ $index }">
                   <el-button
                     link
@@ -879,23 +902,22 @@ onMounted(() => {
               </el-table-column>
             </el-table>
             <div
-              style="
-                margin-top: 8px;
-                display: flex;
-                justify-content: space-between;
-              "
+              style="margin-top: 8px; display: flex; justify-content: flex-end"
             >
-              <el-button link type="primary" size="small" @click="addItem"
-                >+ 添加一行</el-button
-              >
               <span style="font-weight: bold">合计：{{ totalAmount }}</span>
             </div>
           </div>
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submitForm"
+        <el-button @click="dialogVisible = false">{{
+          readonly ? '关闭' : '取消'
+        }}</el-button>
+        <el-button
+          v-if="!readonly"
+          type="primary"
+          :loading="saving"
+          @click="submitForm"
           >确定</el-button
         >
       </template>
