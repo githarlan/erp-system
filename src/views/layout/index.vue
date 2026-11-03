@@ -25,6 +25,147 @@ function closeCtxMenu() {
   ctxDropdownRef.value?.handleClose()
 }
 
+// 自定义 el-tabs 左右箭头：每次滚动 3 个 tab 宽度，而非一屏
+// 注意：Element Plus 内部用 navOffset ref + transform: translateX 实现滚动，
+// 而非修改 scrollLeft，因此必须基于 offset 判断边界与执行滚动。
+function setupTabArrowScroll() {
+  const tabsEl = tabsRef.value?.$el as HTMLElement | undefined
+  if (!tabsEl) return
+  const navScroll = tabsEl.querySelector(
+    '.el-tabs__nav-scroll'
+  ) as HTMLElement | null
+  const navEl = tabsEl.querySelector('.el-tabs__nav') as HTMLElement | null
+  if (!navScroll || !navEl) return
+
+  const getBtns = () => ({
+    prev: tabsEl.querySelector('.el-tabs__nav-prev') as HTMLElement | null,
+    next: tabsEl.querySelector('.el-tabs__nav-next') as HTMLElement | null
+  })
+
+  // 尝试访问 Element Plus 内部的 navOffset ref（优先），
+  // 这样修改后 Element Plus 会自动同步 transform 与内部状态。
+  const getNavOffsetRef = (): { value: number } | null => {
+    const tabNav: any = (tabsRef.value as any)?.tabNavRef
+    if (!tabNav) return null
+    const internal = tabNav.$ || tabNav.__vueParentComponent
+    const setupState = internal?.setupState
+    if (setupState?.navOffset != null) return setupState.navOffset
+    return null
+  }
+  const navOffsetRef = getNavOffsetRef()
+
+  // 从 transform 解析当前偏移量（兜底方案）
+  const parseOffsetFromTransform = (): number => {
+    const transform = getComputedStyle(navEl).transform
+    const match = transform.match(/matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*(-?[\d.]+)/)
+    if (match) return Math.abs(parseFloat(match[1]))
+    return 0
+  }
+
+  const getOffset = (): number => {
+    if (navOffsetRef) return navOffsetRef.value
+    return parseOffsetFromTransform()
+  }
+
+  const getMaxOffset = (): number =>
+    Math.max(0, navEl.offsetWidth - navScroll.clientWidth)
+
+  // 根据实际偏移量强制校正箭头禁用态（带容差）
+  const updateArrowState = () => {
+    const { prev, next } = getBtns()
+    const offset = getOffset()
+    const maxOffset = getMaxOffset()
+    if (prev) prev.classList.toggle('is-disabled', offset <= 1)
+    if (next) next.classList.toggle('is-disabled', offset >= maxOffset - 1)
+  }
+
+  // 设置偏移量：优先修改内部 navOffset，否则直接改 transform
+  const setOffset = (offset: number) => {
+    const clamped = Math.max(0, Math.min(getMaxOffset(), offset))
+    if (navOffsetRef) {
+      navOffsetRef.value = clamped
+    } else {
+      navEl.style.transform = `translateX(-${clamped}px)`
+    }
+  }
+
+  // MutationObserver：Element Plus 内部会根据自身状态反复设置 is-disabled，
+  // 我们拦截 class 变更，立即按真实 offset 校正，避免禁用态错乱
+  let classObserver: MutationObserver | null = null
+  const observeButtons = () => {
+    const { prev, next } = getBtns()
+    classObserver?.disconnect()
+    classObserver = new MutationObserver(() => {
+      updateArrowState()
+    })
+    if (prev)
+      classObserver.observe(prev, {
+        attributes: true,
+        attributeFilter: ['class']
+      })
+    if (next)
+      classObserver.observe(next, {
+        attributes: true,
+        attributeFilter: ['class']
+      })
+  }
+
+  // 监听 .el-tabs__nav 的 transform 变化（Element Plus 内部修改 navOffset 时会触发）
+  new MutationObserver(() => {
+    updateArrowState()
+  }).observe(navEl, { attributes: true, attributeFilter: ['style'] })
+
+  tabsEl.addEventListener(
+    'click',
+    (e: Event) => {
+      const target = e.target as HTMLElement
+      const prevBtn = target.closest('.el-tabs__nav-prev') as HTMLElement | null
+      const nextBtn = target.closest('.el-tabs__nav-next') as HTMLElement | null
+      const btn = prevBtn || nextBtn
+      if (!btn) return
+      e.stopPropagation()
+      e.preventDefault()
+      // 已到边界的箭头不响应点击
+      if (btn.classList.contains('is-disabled')) return
+      const items = Array.from(
+        tabsEl.querySelectorAll('.el-tabs__item')
+      ) as HTMLElement[]
+      if (items.length === 0) return
+      let step = 0
+      for (let i = 0; i < Math.min(3, items.length); i++) {
+        step += items[i].offsetWidth
+      }
+      const newOffset = getOffset() + (nextBtn ? step : -step)
+      setOffset(newOffset)
+      // 修改后立即校正箭头状态
+      updateArrowState()
+    },
+    true
+  )
+
+  // 监听 tab 数量变化：Element Plus 会在溢出阈值时增删箭头按钮
+  // 用 requestAnimationFrame 等待浏览器完成布局，否则 offsetWidth 可能是旧值
+  new MutationObserver(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        updateArrowState()
+        observeButtons()
+      })
+    })
+  }).observe(navEl, { childList: true })
+
+  // 监听滚动容器尺寸变化（窗口缩放、tab 宽度变化等）
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => updateArrowState()).observe(navScroll)
+    new ResizeObserver(() => updateArrowState()).observe(navEl)
+  }
+
+  nextTick(() => {
+    updateArrowState()
+    observeButtons()
+  })
+}
+
 function onTabsContextMenu(e: MouseEvent) {
   const target = e.target as HTMLElement
   const item = target.closest('.el-tabs__item') as HTMLElement | null
@@ -89,6 +230,7 @@ function handleCtxCommand(cmd: string) {
 onMounted(() => {
   userStore.refreshMenuTree()
   document.addEventListener('click', closeCtxMenu)
+  nextTick(() => setupTabArrowScroll())
 })
 onBeforeUnmount(() => {
   document.removeEventListener('click', closeCtxMenu)
@@ -249,7 +391,6 @@ function handleCommand(cmd: string) {
         </el-icon>
         <el-tabs
           ref="tabsRef"
-          :key="route.fullPath"
           v-model="activeTab"
           type="card"
           class="layout-tabs"
@@ -445,6 +586,15 @@ function handleCommand(cmd: string) {
 .layout-tabs :deep(.el-tabs__item.is-active) {
   background: #fff;
   color: var(--el-color-primary);
+}
+/* 左右箭头：非禁用态始终 pointer，禁用态 not-allowed */
+.layout-tabs :deep(.el-tabs__nav-prev),
+.layout-tabs :deep(.el-tabs__nav-next) {
+  cursor: pointer !important;
+}
+.layout-tabs :deep(.el-tabs__nav-prev.is-disabled),
+.layout-tabs :deep(.el-tabs__nav-next.is-disabled) {
+  cursor: not-allowed !important;
 }
 .page-content {
   flex: 1;
