@@ -6,6 +6,12 @@ export function getApBillList(params: any) {
 export function getApBillShow(id: number) {
   return request.get('/finance/ap-bill/show', { params: { id } })
 }
+export function confirmApBill(id: number) {
+  return request.post('/finance/ap-bill/confirm', { id })
+}
+export function cancelApBill(id: number) {
+  return request.post('/finance/ap-bill/cancel', { id })
+}
 export function getApSummary(params?: any) {
   return request.get('/finance/ap-summary', { params })
 }

@@ -1,6 +1,12 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
-import { ElButton, ElMessage, ElMessageBox, ElTag } from 'element-plus'
+import {
+  ElButton,
+  ElMessage,
+  ElMessageBox,
+  ElTag,
+  ElCheckbox
+} from 'element-plus'
 import { Delete, Loading } from '@element-plus/icons-vue'
 import {
   getOrderList,
@@ -8,6 +14,7 @@ import {
   createOrder,
   updateOrder,
   deleteOrder,
+  batchDeleteOrder,
   confirmOrder,
   cancelOrder
 } from '@/api/purchase'
@@ -20,16 +27,21 @@ import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useActionColWidth } from '@/composables/useActionColWidth'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'PurchaseOrder' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const actionColWidth = useActionColWidth(list, () => 4)
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
+const selectedIds = ref<Set<number>>(new Set())
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const dialogType = ref<'create' | 'edit' | 'view'>('create')
@@ -49,6 +61,11 @@ const materialV2Options = computed(() =>
     label: m.code ? `${m.code} - ${m.name}` : m.name
   }))
 )
+
+function getMaterialLabel(id: number | string | undefined): string {
+  if (id === undefined || id === null || id === '') return ''
+  return materialV2Options.value.find((o) => o.value === id)?.label || ''
+}
 
 const query = reactive({
   keyword: '',
@@ -77,10 +94,16 @@ const statusMap: TagMap = {
   cancelled: { type: 'danger', label: '已作废' }
 }
 
+function todayStr(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 function resetForm() {
   form.id = undefined
   form.supplier_id = undefined
-  form.order_date = ''
+  form.order_date = todayStr()
   form.expected_date = ''
   form.remark = ''
   form.items = []
@@ -114,7 +137,7 @@ const totalAmount = computed(() => {
 function addItem() {
   form.items.push({
     material_id: undefined,
-    quantity: 0,
+    quantity: 1,
     unit_price: 0,
     amount: 0
   })
@@ -376,6 +399,71 @@ async function handleDelete(row: any) {
   }
 }
 
+function isRowSelected(row: any) {
+  return selectedIds.value.has(row.id)
+}
+const isAllSelected = computed(() => {
+  if (list.value.length === 0) return false
+  return list.value.every((r) => selectedIds.value.has(r.id))
+})
+const isIndeterminate = computed(() => {
+  if (list.value.length === 0) return false
+  const sel = list.value.filter((r) => selectedIds.value.has(r.id)).length
+  return sel > 0 && sel < list.value.length
+})
+function toggleRow(row: any) {
+  const next = new Set(selectedIds.value)
+  if (next.has(row.id)) next.delete(row.id)
+  else next.add(row.id)
+  selectedIds.value = next
+}
+function toggleAll() {
+  const next = new Set(selectedIds.value)
+  if (isAllSelected.value) list.value.forEach((r) => next.delete(r.id))
+  else list.value.forEach((r) => next.add(r.id))
+  selectedIds.value = next
+}
+
+async function handleBatchDelete() {
+  if (selectedIds.value.size === 0) return
+  // 从当前 list 中找到已选中的行（状态过滤只在当前页有效，跨页的也一起发过去后端会兜底）
+  const selectedRowsInList = list.value.filter((r) =>
+    selectedIds.value.has(r.id)
+  )
+  const validRows = selectedRowsInList.filter(
+    (r) => r.status === 'pending' || r.status === 'cancelled'
+  )
+  // 选中的所有 ids（跨页也包含）
+  const allSelectedIds = Array.from(selectedIds.value)
+  // 只能删除 pending/cancelled，其他让后端 skip
+  const allSelectedMap = new Map(list.value.map((r) => [r.id, r]))
+  let skippedCount = 0
+  for (const id of allSelectedIds) {
+    const row = allSelectedMap.get(id)
+    if (row && row.status !== 'pending' && row.status !== 'cancelled') {
+      skippedCount++
+    }
+  }
+  try {
+    const tip =
+      skippedCount > 0
+        ? `选中 ${allSelectedIds.length} 条，其中 ${skippedCount} 条因状态不可删除，实际删除 ${allSelectedIds.length - skippedCount} 条。确定继续？`
+        : `确定删除选中的 ${allSelectedIds.length} 条采购订单吗？`
+    await ElMessageBox.confirm(tip, '提示', {
+      type: 'error',
+      icon: markRaw(Delete),
+      customClass: 'delete-message-box'
+    })
+    const res: any = await batchDeleteOrder(allSelectedIds)
+    const msg = res?.data?.message || res?.message || '操作完成'
+    ElMessage.success(msg)
+    selectedIds.value = new Set()
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
 async function handleConfirm(row: any) {
   try {
     await ElMessageBox.confirm(
@@ -422,7 +510,23 @@ function canCancel(row: any) {
   return row.status === 'confirmed'
 }
 
-const tableColumns = useAutoFillColumns(tableWidth, [
+const _rawColumns: any[] = [
+  {
+    key: '__selection',
+    title: '',
+    width: 44,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElCheckbox, {
+        modelValue: isRowSelected(rowData),
+        onChange: () => toggleRow(rowData)
+      }),
+    headerCellRenderer: () =>
+      h(ElCheckbox, {
+        modelValue: isAllSelected.value,
+        indeterminate: isIndeterminate.value,
+        onChange: () => toggleAll()
+      })
+  },
   { key: 'order_no', dataKey: 'order_no', title: '单号', width: 180 },
   {
     key: 'supplier_name',
@@ -476,7 +580,6 @@ const tableColumns = useAutoFillColumns(tableWidth, [
     key: 'actions',
     dataKey: 'actions',
     title: '操作',
-    width: 280,
     fixed: 'right',
     cellRenderer: ({ rowData }: any) =>
       h('div', { class: 'table-actions' }, [
@@ -531,7 +634,15 @@ const tableColumns = useAutoFillColumns(tableWidth, [
         )
       ])
   }
-])
+]
+
+const tableColumns = useAutoFillColumns(tableWidth, computed(() =>
+  _rawColumns.map((c: any) =>
+    c.key === 'actions' || c.key === 'action'
+      ? { ...c, width: actionColWidth.value }
+      : c
+  )
+))
 
 const exportColumns: ExportColumn[] = [
   { prop: 'order_no', label: '单号' },
@@ -572,6 +683,9 @@ onMounted(() => {
   loadSuppliers()
   loadList()
 })
+
+// keep-alive 切回 tab 时恢复 el-table-v2 横向滚动位置，避免表头表体错位
+useTableScrollRestore(tableRef)
 </script>
 
 <template>
@@ -607,15 +721,21 @@ onMounted(() => {
 
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新增</el-button>
+      <el-button
+        type="danger"
+        :disabled="selectedIds.size === 0"
+        :loading="saving"
+        @click="handleBatchDelete"
+        >批量删除{{
+          selectedIds.size > 0 ? `(${selectedIds.size})` : ''
+        }}</el-button
+      >
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <div
-      ref="tableWrapperRef"
-      v-loading="loading"
-      class="table-wrapper"
-    >
+    <div ref="tableWrapperRef" v-loading="loading" class="table-wrapper">
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -715,10 +835,14 @@ onMounted(() => {
                     placeholder="请输入物料编码/名称搜索"
                     style="width: 100%"
                     :disabled="readonly"
+                    :title="getMaterialLabel(form.items[$index].material_id)"
                     @change="onMaterialChange($index)"
                     :remote-method="onMaterialRemoteSearch"
                     @end-reached="onMaterialEndReached"
                   >
+                    <template #default="{ item }">
+                      <span :title="item.label">{{ item.label }}</span>
+                    </template>
                     <template #footer>
                       <div
                         v-if="materialAppending"
@@ -847,7 +971,7 @@ onMounted(() => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
     display: flex;
     gap: 8px;
   }

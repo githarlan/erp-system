@@ -40,6 +40,20 @@ function redirectToLogin() {
   window.location.href = `/login?redirect=${redirect}`
 }
 
+/** auth 相关接口（login/refresh/captcha/logout 等），它们 401 不应该触发自动刷新 */
+const AUTH_URLS = [
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/captcha',
+  '/auth/logout',
+  '/auth/captcha-status'
+]
+
+function isAuthUrl(url?: string) {
+  if (!url) return false
+  return AUTH_URLS.some((u) => url.includes(u))
+}
+
 request.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const userStore = useUserStore()
@@ -63,6 +77,23 @@ request.interceptors.response.use(
     }
     if (code === 401) {
       const userStore = useUserStore()
+      const url = response.config?.url || ''
+      // auth 相关接口（login/refresh 等）401 不走自动刷新，直接 reject
+      if (isAuthUrl(url)) {
+        if (isRefreshing) {
+          pendingQueue.forEach(({ reject }) =>
+            reject(new Error('auth failed'))
+          )
+          pendingQueue = []
+          isRefreshing = false
+        }
+        if (userStore.access_token) {
+          userStore.resetStore()
+        }
+        const err: any = new Error(res.message || '登录已过期')
+        err._response = res
+        return Promise.reject(err)
+      }
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           pendingQueue.push({
@@ -128,6 +159,18 @@ request.interceptors.response.use(
   },
   (error) => {
     if (error.response?.status === 401) {
+      const url = error.config?.url || ''
+      // auth 相关接口 401 不走自动刷新，直接 reject
+      if (isAuthUrl(url)) {
+        if (isRefreshing) {
+          pendingQueue.forEach(({ reject }) =>
+            reject(new Error('auth failed'))
+          )
+          pendingQueue = []
+          isRefreshing = false
+        }
+        return Promise.reject(error)
+      }
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           pendingQueue.push({

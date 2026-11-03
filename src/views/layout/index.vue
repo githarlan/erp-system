@@ -243,44 +243,10 @@ function handleCommand(cmd: string) {
 
     <el-container>
       <el-header class="layout-header">
-        <div class="header-left">
-          <el-icon class="collapse-btn" @click="collapse = !collapse">
-            <Fold v-if="!collapse" />
-            <Expand v-else />
-          </el-icon>
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/dashboard' }"
-              >首页</el-breadcrumb-item
-            >
-            <el-breadcrumb-item>{{
-              route.meta?.title || route.name
-            }}</el-breadcrumb-item>
-          </el-breadcrumb>
-        </div>
-        <div class="header-right">
-          <el-dropdown trigger="click" @command="handleCommand">
-            <div class="user-info">
-              <el-avatar :size="32" :src="userStore.user?.avatar">
-                {{ userStore.user?.real_name?.charAt(0)?.toUpperCase() || 'U' }}
-              </el-avatar>
-              <span class="username">{{
-                userStore.user?.real_name || userStore.user?.username
-              }}</span>
-              <el-icon><ArrowDown /></el-icon>
-            </div>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="personal">个人中心</el-dropdown-item>
-                <el-dropdown-item divided command="logout"
-                  >退出登录</el-dropdown-item
-                >
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </div>
-      </el-header>
-
-      <el-main class="layout-main">
+        <el-icon class="collapse-btn" @click="collapse = !collapse">
+          <Fold v-if="!collapse" />
+          <Expand v-else />
+        </el-icon>
         <el-tabs
           ref="tabsRef"
           :key="route.fullPath"
@@ -308,6 +274,28 @@ function handleCommand(cmd: string) {
             </template>
           </el-tab-pane>
         </el-tabs>
+        <el-dropdown trigger="click" @command="handleCommand">
+          <div class="user-info">
+            <el-avatar :size="32" :src="userStore.user?.avatar">
+              {{ userStore.user?.real_name?.charAt(0)?.toUpperCase() || 'U' }}
+            </el-avatar>
+            <span class="username">{{
+              userStore.user?.real_name || userStore.user?.username
+            }}</span>
+            <el-icon><ArrowDown /></el-icon>
+          </div>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="personal">个人中心</el-dropdown-item>
+              <el-dropdown-item divided command="logout"
+                >退出登录</el-dropdown-item
+              >
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </el-header>
+
+      <el-main class="layout-main">
         <el-dropdown
           ref="ctxDropdownRef"
           trigger="contextmenu"
@@ -405,24 +393,18 @@ function handleCommand(cmd: string) {
 .layout-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 60px;
+  height: 56px;
   background: #fff;
   border-bottom: 1px solid #e4e7ed;
   padding: 0 16px;
-}
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+  flex-shrink: 0;
+  gap: 0;
 }
 .collapse-btn {
   font-size: 20px;
   cursor: pointer;
-}
-.header-right {
-  display: flex;
-  align-items: center;
+  flex-shrink: 0;
+  margin-right: 12px;
 }
 .user-info {
   display: flex;
@@ -442,12 +424,27 @@ function handleCommand(cmd: string) {
   flex-direction: column;
 }
 .layout-tabs {
-  margin-bottom: 10px;
-  flex-shrink: 0;
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
 }
-/* 当前激活的标签页：白色背景，与非激活标签（透出灰色页面底色）区分 */
+.layout-tabs :deep(.el-tabs__header) {
+  margin: 0;
+  border: none;
+}
+/* 所有 tab 完整四周边框，强制覆盖 Element Plus card 的 border-bottom: none */
+.layout-tabs :deep(.el-tabs__item) {
+  border-top: 1px solid #dcdfe6 !important;
+  border-right: 1px solid #dcdfe6 !important;
+  border-bottom: 1px solid #dcdfe6 !important;
+  border-left: 1px solid #dcdfe6 !important;
+  top: 0;
+  margin-bottom: 0 !important;
+}
+/* 激活 tab：背景白色，文字变主题色 */
 .layout-tabs :deep(.el-tabs__item.is-active) {
   background: #fff;
+  color: var(--el-color-primary);
 }
 .page-content {
   flex: 1;

@@ -1,8 +1,8 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, computed, onMounted, h, nextTick } from 'vue'
-import { ElMessage, ElTag } from 'element-plus'
+import { ElMessage, ElTag, ElDialog, ElDescriptions, ElDescriptionsItem, ElMessageBox, ElButton } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
-import { getApBillList } from '@/api/finance'
+import { getApBillList, getApBillShow, confirmApBill, cancelApBill } from '@/api/finance'
 import { supplierList } from '@/api/basic'
 import type { TagMap } from '@/types/common/global'
 import { exportToExcel } from '@/utils/export'
@@ -10,12 +10,17 @@ import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useActionColWidth } from '@/composables/useActionColWidth'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'FinanceApBill' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const actionColWidth = useActionColWidth(list, (row) => row.status === 'pending' ? 3 : 1)
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
+useTableScrollRestore(tableRef)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
@@ -44,6 +49,65 @@ const statusMap: TagMap = {
   confirmed: { type: 'success', label: '已审核' },
   settled: { type: 'primary', label: '已结清' },
   cancelled: { type: 'info', label: '已作废' }
+}
+
+// 详情弹窗
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailData = ref<any>(null)
+
+async function handleViewDetail(row: any) {
+  detailVisible.value = true
+  detailLoading.value = true
+  detailData.value = null
+  try {
+    detailData.value = await getApBillShow(row.id)
+  } catch {
+    detailData.value = null
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+function closeDetail() {
+  detailVisible.value = false
+  detailData.value = null
+}
+
+async function handleConfirm(row: any) {
+  try {
+    await ElMessageBox.confirm(`确认审核通过对账单 ${row.bill_no}？`, '审核确认', {
+      type: 'warning'
+    })
+  } catch {
+    return
+  }
+  try {
+    await confirmApBill(row.id)
+    ElMessage.success('审核通过')
+    loadList()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '操作失败')
+  }
+}
+
+async function handleCancel(row: any) {
+  try {
+    await ElMessageBox.confirm(
+      `确认作废对账单 ${row.bill_no}？作废后无法恢复。`,
+      '作废确认',
+      { type: 'warning' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await cancelApBill(row.id)
+    ElMessage.success('已作废')
+    loadList()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '操作失败')
+  }
 }
 
 async function loadList() {
@@ -136,7 +200,7 @@ function onSupplierFilterChange() {
   loadList()
 }
 
-const tableColumns = useAutoFillColumns(tableWidth, [
+const _rawColumns: any[] = [
   {
     key: 'bill_no',
     dataKey: 'bill_no',
@@ -215,8 +279,48 @@ const tableColumns = useAutoFillColumns(tableWidth, [
     title: '创建时间',
     width: 170,
     resizable: true
+  },
+  {
+    key: 'action',
+    dataKey: 'action',
+    title: '操作',
+    fixed: 'right',
+    cellRenderer: ({ rowData }: any) => {
+      const btns: any[] = [
+        h(
+          ElButton,
+          { link: true, style: { color: '#722ed1' }, onClick: () => handleViewDetail(rowData) },
+          () => '查看'
+        )
+      ]
+      if (rowData.status === 'pending') {
+        btns.push(
+          h(
+            ElButton,
+            { link: true, type: 'success', onClick: () => handleConfirm(rowData) },
+            () => '审核'
+          )
+        )
+        btns.push(
+          h(
+            ElButton,
+            { link: true, type: 'warning', onClick: () => handleCancel(rowData) },
+            () => '作废'
+          )
+        )
+      }
+      return h('div', { class: 'table-actions' }, btns)
+    }
   }
-])
+]
+
+const tableColumns = useAutoFillColumns(tableWidth, computed(() =>
+  _rawColumns.map((c: any) =>
+    c.key === 'actions' || c.key === 'action'
+      ? { ...c, width: actionColWidth.value }
+      : c
+  )
+))
 
 const exportColumns: ExportColumn[] = [
   { prop: 'bill_no', label: '对账单号' },
@@ -345,6 +449,7 @@ onMounted(() => {
 
     <div ref="tableWrapperRef" v-loading="loading" class="table-wrapper">
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -364,6 +469,73 @@ onMounted(() => {
       @size-change="loadList"
       style="margin-top: 16px; justify-content: flex-end"
     />
+
+    <!-- 详情弹窗 -->
+    <el-dialog
+      v-model="detailVisible"
+      title="应付对账单详情"
+      width="800px"
+      :close-on-click-modal="false"
+      @close="closeDetail"
+    >
+      <div v-loading="detailLoading">
+        <template v-if="detailData">
+          <!-- 汇总信息 -->
+          <el-descriptions :column="3" border style="margin-bottom: 16px">
+            <el-descriptions-item label="对账单号">{{ detailData.bill_no }}</el-descriptions-item>
+            <el-descriptions-item label="供应商">{{ detailData.supplier_name }}</el-descriptions-item>
+            <el-descriptions-item label="状态">
+              <el-tag :type="statusMap[detailData.status]?.type || 'info'">
+                {{ statusMap[detailData.status]?.label || detailData.status }}
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="账单日期">{{ detailData.bill_date }}</el-descriptions-item>
+            <el-descriptions-item label="对账期间">{{ detailData.period_start }} ~ {{ detailData.period_end }}</el-descriptions-item>
+            <el-descriptions-item label="创建时间">{{ detailData.create_time }}</el-descriptions-item>
+            <el-descriptions-item label="应付总额">
+              <span style="font-weight:bold">{{ Number(detailData.total_amount).toFixed(2) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="已付金额">
+              <span style="color:#67c23a;font-weight:bold">{{ Number(detailData.paid_amount).toFixed(2) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="未付余额">
+              <span style="color:#f56c6c;font-weight:bold">{{ Number(detailData.balance_amount).toFixed(2) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="备注" :span="3">{{ detailData.remark || '-' }}</el-descriptions-item>
+          </el-descriptions>
+
+          <!-- 明细表格 -->
+          <div style="margin-top: 8px">
+            <div class="detail-sub-title">
+              <span>入库单明细（{{ detailData.items?.length || 0 }} 项）</span>
+              <span v-if="detailData.items?.length" class="detail-sub-total">
+                明细合计：{{ Number(detailData.items.reduce((s: number, it: any) => s + Number(it.amount), 0)).toFixed(2) }}
+              </span>
+            </div>
+            <el-table
+              :data="detailData.items || []"
+              border
+              size="default"
+              :header-cell-style="{ background: '#fafafa' }"
+            >
+              <el-table-column type="index" label="序号" width="60" align="center" />
+              <el-table-column prop="receipt_no" label="入库单号" width="180" />
+              <el-table-column prop="bill_date" label="入库日期" width="120" />
+              <el-table-column prop="amount" label="金额" width="120" align="right">
+                <template #default="{ row }">
+                  {{ Number(row.amount).toFixed(2) }}
+                </template>
+              </el-table-column>
+              <el-table-column prop="remark" label="备注" />
+            </el-table>
+          </div>
+        </template>
+        <el-empty v-else-if="!detailLoading" description="加载失败" />
+      </div>
+      <template #footer>
+        <el-button @click="closeDetail">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -373,8 +545,24 @@ onMounted(() => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
   }
+}
+.detail-sub-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: bold;
+  font-size: 14px;
+  color: #303133;
+  margin-bottom: 8px;
+  padding-left: 4px;
+  border-left: 3px solid #409eff;
+}
+.detail-sub-total {
+  font-size: 13px;
+  color: #67c23a;
+  font-weight: bold;
 }
 </style>
 

@@ -22,6 +22,10 @@ export function deleteOrder(id: number) {
   return request.post('/purchase/order/delete', { id })
 }
 
+export function batchDeleteOrder(ids: number[]) {
+  return request.post('/purchase/order/batch-delete', { ids })
+}
+
 export function confirmOrder(id: number) {
   return request.post('/purchase/order/confirm', { id })
 }
@@ -50,6 +54,10 @@ export function updateReceipt(data: any) {
 
 export function deleteReceipt(id: number) {
   return request.post('/purchase/receipt/delete', { id })
+}
+
+export function batchDeleteReceipt(ids: number[]) {
+  return request.post('/purchase/receipt/batch-delete', { ids })
 }
 
 export function confirmReceipt(id: number) {

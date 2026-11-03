@@ -29,7 +29,10 @@ import type {
 
 /** 物料分页列表 */
 export function materialList(params: MaterialListParams) {
-  return request.get<ApiResponse<PageResult<MaterialItem>>>('/basic/material/list', { params })
+  return request.get<ApiResponse<PageResult<MaterialItem>>>(
+    '/basic/material/list',
+    { params }
+  )
 }
 
 /** 新增物料 */
@@ -47,11 +50,19 @@ export function materialDelete(id: number) {
   return request.post<ApiResponse<null>>('/basic/material/delete', { id })
 }
 
+/** 批量删除物料 */
+export function materialBatchDelete(ids: number[]) {
+  return request.post<ApiResponse<any>>('/basic/material/batch-delete', { ids })
+}
+
 // ========== 供应商档案 ==========
 
 /** 供应商分页列表 */
 export function supplierList(params: SupplierListParams) {
-  return request.get<ApiResponse<PageResult<SupplierItem>>>('/basic/supplier/list', { params })
+  return request.get<ApiResponse<PageResult<SupplierItem>>>(
+    '/basic/supplier/list',
+    { params }
+  )
 }
 
 /** 新增供应商 */
@@ -69,11 +80,19 @@ export function supplierDelete(id: number) {
   return request.post<ApiResponse<null>>('/basic/supplier/delete', { id })
 }
 
+/** 批量删除供应商 */
+export function supplierBatchDelete(ids: number[]) {
+  return request.post<ApiResponse<any>>('/basic/supplier/batch-delete', { ids })
+}
+
 // ========== 客户档案 ==========
 
 /** 客户分页列表 */
 export function customerList(params: CustomerListParams) {
-  return request.get<ApiResponse<PageResult<CustomerItem>>>('/basic/customer/list', { params })
+  return request.get<ApiResponse<PageResult<CustomerItem>>>(
+    '/basic/customer/list',
+    { params }
+  )
 }
 
 /** 新增客户 */
@@ -91,11 +110,19 @@ export function customerDelete(id: number) {
   return request.post<ApiResponse<null>>('/basic/customer/delete', { id })
 }
 
+/** 批量删除客户 */
+export function customerBatchDelete(ids: number[]) {
+  return request.post<ApiResponse<any>>('/basic/customer/batch-delete', { ids })
+}
+
 // ========== 结算账户 ==========
 
 /** 结算账户分页列表 */
 export function accountList(params: AccountListParams) {
-  return request.get<ApiResponse<PageResult<AccountItem>>>('/basic/account/list', { params })
+  return request.get<ApiResponse<PageResult<AccountItem>>>(
+    '/basic/account/list',
+    { params }
+  )
 }
 
 /** 新增结算账户 */

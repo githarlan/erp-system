@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import {
   ref,
   reactive,
@@ -28,9 +28,11 @@ import { usePermission } from '@/composables/usePermission'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useActionColWidth } from '@/composables/useActionColWidth'
 import { useUserStore } from '@/stores'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'SystemUser' })
 
@@ -46,7 +48,10 @@ function isSelf(row: UserItem) {
 const CACHE_KEY = 'page:system:user:query'
 
 const list = ref<UserItem[]>([])
+const actionColWidth = useActionColWidth(list, (_row) => 3)
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
+useTableScrollRestore(tableRef)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
@@ -286,7 +291,7 @@ async function submitResetPwd() {
   }
 }
 
-const tableColumns = useAutoFillColumns(tableWidth, [
+const _rawColumns: any[] = [
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
   {
     key: 'username',
@@ -340,7 +345,6 @@ const tableColumns = useAutoFillColumns(tableWidth, [
     key: 'actions',
     dataKey: 'actions',
     title: '操作',
-    width: 280,
     fixed: 'right',
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
@@ -377,7 +381,15 @@ const tableColumns = useAutoFillColumns(tableWidth, [
         )
       ])
   }
-])
+]
+
+const tableColumns = useAutoFillColumns(tableWidth, computed(() =>
+  _rawColumns.map((c: any) =>
+    c.key === 'actions' || c.key === 'action'
+      ? { ...c, width: actionColWidth.value }
+      : c
+  )
+))
 
 const exportColumns: ExportColumn[] = [
   { prop: 'id', label: 'ID' },
@@ -484,6 +496,7 @@ onBeforeUnmount(() => {
       class="table-wrapper"
     >
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -609,7 +622,7 @@ onBeforeUnmount(() => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
     display: flex;
     gap: 8px;
   }

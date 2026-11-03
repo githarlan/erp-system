@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
 import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
 import { Delete, Loading } from '@element-plus/icons-vue'
@@ -20,12 +20,17 @@ import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useActionColWidth } from '@/composables/useActionColWidth'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'InvStocktake' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const actionColWidth = useActionColWidth(list, (_row) => 4)
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
+useTableScrollRestore(tableRef)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
@@ -48,6 +53,11 @@ const materialV2Options = computed(() =>
     label: m.code ? `${m.code} - ${m.name}` : m.name
   }))
 )
+
+function getMaterialLabel(id: number | string | undefined): string {
+  if (id === undefined || id === null || id === '') return ''
+  return materialV2Options.value.find((o) => o.value === id)?.label || ''
+}
 
 const query = reactive({
   keyword: '',
@@ -104,7 +114,7 @@ const totalDiffAmount = computed(() => {
 
 function addItem() {
   form.items.push({
-    material_id: 0,
+    material_id: '' as number | string,
     system_qty: 0,
     actual_qty: 0,
     unit_price: 0
@@ -289,9 +299,9 @@ async function submitForm() {
   }
   saving.value = true
   try {
-    const itemsPayload = form.items.map((it) => ({
+    const itemsPayload = validRows.map((it) => ({
       id: it.id,
-      material_id: it.material_id,
+      material_id: Number(it.material_id),
       system_qty: parseFloat(String(it.system_qty)) || 0,
       actual_qty: parseFloat(String(it.actual_qty)) || 0,
       unit_price: parseFloat(String(it.unit_price)) || 0
@@ -378,7 +388,7 @@ function canCancel(row: any) {
   return row.status === 'pending'
 }
 
-const tableColumns = useAutoFillColumns(tableWidth, [
+const _rawColumns: any[] = [
   {
     key: 'stocktake_no',
     dataKey: 'stocktake_no',
@@ -424,7 +434,6 @@ const tableColumns = useAutoFillColumns(tableWidth, [
     key: 'actions',
     dataKey: 'actions',
     title: '操作',
-    width: 280,
     fixed: 'right',
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
@@ -471,7 +480,15 @@ const tableColumns = useAutoFillColumns(tableWidth, [
         )
       ])
   }
-])
+]
+
+const tableColumns = useAutoFillColumns(tableWidth, computed(() =>
+  _rawColumns.map((c: any) =>
+    c.key === 'actions' || c.key === 'action'
+      ? { ...c, width: actionColWidth.value }
+      : c
+  )
+))
 
 const exportColumns: ExportColumn[] = [
   { prop: 'stocktake_no', label: '盘点单号' },
@@ -541,6 +558,7 @@ onMounted(async () => {
       class="table-wrapper"
     >
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -603,10 +621,14 @@ onMounted(async () => {
                     popper-class="material-select-v2-popper"
                     placeholder="请选择物料"
                     style="width: 100%"
+                    :title="getMaterialLabel(form.items[$index].material_id)"
                     :remote-method="onMaterialRemoteSearch"
                     @end-reached="onMaterialEndReached"
                     @change="onMaterialChange($index)"
                   >
+                    <template #default="{ item }">
+                      <span :title="item.label">{{ item.label }}</span>
+                    </template>
                     <template #footer>
                       <div
                         v-if="materialAppending"
@@ -743,7 +765,7 @@ onMounted(async () => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
     display: flex;
     gap: 8px;
   }

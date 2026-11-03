@@ -1,6 +1,12 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, computed, onMounted, markRaw, h, nextTick } from 'vue'
-import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
+import {
+  ElMessage,
+  ElMessageBox,
+  ElTag,
+  ElButton,
+  ElCheckbox
+} from 'element-plus'
 import { Delete, Loading } from '@element-plus/icons-vue'
 import {
   getReceiptList,
@@ -8,6 +14,7 @@ import {
   createReceipt,
   updateReceipt,
   deleteReceipt,
+  batchDeleteReceipt,
   confirmReceipt
 } from '@/api/purchase'
 import { supplierList } from '@/api/basic'
@@ -19,16 +26,21 @@ import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useActionColWidth } from '@/composables/useActionColWidth'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'PurchaseReceipt' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const actionColWidth = useActionColWidth(list, () => 3)
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
+const selectedIds = ref<Set<number>>(new Set())
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const dialogType = ref<'create' | 'edit' | 'view'>('create')
@@ -289,6 +301,13 @@ async function loadList() {
   }
 }
 
+onMounted(() => {
+  loadList()
+})
+
+// keep-alive 切回 tab 时恢复 el-table-v2 横向滚动位置，避免表头表体错位
+useTableScrollRestore(tableRef)
+
 function todayStr() {
   const d = new Date()
   const mm = String(d.getMonth() + 1).padStart(2, '0')
@@ -474,6 +493,60 @@ async function handleDelete(row: any) {
   }
 }
 
+function isRowSelected(row: any) {
+  return selectedIds.value.has(row.id)
+}
+const isAllSelected = computed(() => {
+  if (list.value.length === 0) return false
+  return list.value.every((r) => selectedIds.value.has(r.id))
+})
+const isIndeterminate = computed(() => {
+  if (list.value.length === 0) return false
+  const sel = list.value.filter((r) => selectedIds.value.has(r.id)).length
+  return sel > 0 && sel < list.value.length
+})
+function toggleRow(row: any) {
+  const next = new Set(selectedIds.value)
+  if (next.has(row.id)) next.delete(row.id)
+  else next.add(row.id)
+  selectedIds.value = next
+}
+function toggleAll() {
+  const next = new Set(selectedIds.value)
+  if (isAllSelected.value) list.value.forEach((r) => next.delete(r.id))
+  else list.value.forEach((r) => next.add(r.id))
+  selectedIds.value = next
+}
+
+async function handleBatchDelete() {
+  if (selectedIds.value.size === 0) return
+  const allSelectedIds = Array.from(selectedIds.value)
+  const allSelectedMap = new Map(list.value.map((r) => [r.id, r]))
+  let skippedCount = 0
+  for (const id of allSelectedIds) {
+    const row = allSelectedMap.get(id)
+    if (row && row.status !== 'pending') skippedCount++
+  }
+  try {
+    const tip =
+      skippedCount > 0
+        ? `选中 ${allSelectedIds.length} 条，其中 ${skippedCount} 条因状态不可删除，实际删除 ${allSelectedIds.length - skippedCount} 条。确定继续？`
+        : `确定删除选中的 ${allSelectedIds.length} 条采购入库单吗？`
+    await ElMessageBox.confirm(tip, '提示', {
+      type: 'error',
+      icon: markRaw(Delete),
+      customClass: 'delete-message-box'
+    })
+    const res: any = await batchDeleteReceipt(allSelectedIds)
+    const msg = res?.data?.message || res?.message || '操作完成'
+    ElMessage.success(msg)
+    selectedIds.value = new Set()
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
 async function handleConfirm(row: any) {
   try {
     await ElMessageBox.confirm(
@@ -502,7 +575,23 @@ function canConfirm(row: any) {
   return row.status === 'pending'
 }
 
-const tableColumns = useAutoFillColumns(tableWidth, [
+const _rawColumns: any[] = [
+  {
+    key: '__selection',
+    title: '',
+    width: 44,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElCheckbox, {
+        modelValue: isRowSelected(rowData),
+        onChange: () => toggleRow(rowData)
+      }),
+    headerCellRenderer: () =>
+      h(ElCheckbox, {
+        modelValue: isAllSelected.value,
+        indeterminate: isIndeterminate.value,
+        onChange: () => toggleAll()
+      })
+  },
   {
     key: 'receipt_no',
     dataKey: 'receipt_no',
@@ -571,7 +660,6 @@ const tableColumns = useAutoFillColumns(tableWidth, [
     key: 'actions',
     dataKey: 'actions',
     title: '操作',
-    width: 220,
     fixed: 'right',
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
@@ -617,7 +705,15 @@ const tableColumns = useAutoFillColumns(tableWidth, [
         )
       ])
   }
-])
+]
+
+const tableColumns = useAutoFillColumns(tableWidth, computed(() =>
+  _rawColumns.map((c: any) =>
+    c.key === 'actions' || c.key === 'action'
+      ? { ...c, width: actionColWidth.value }
+      : c
+  )
+))
 
 const exportColumns: ExportColumn[] = [
   { prop: 'receipt_no', label: '入库单号' },
@@ -648,10 +744,6 @@ async function exportExcel() {
   exportToExcel(exportColumns, rows, '采购入库')
   ElMessage.success('导出成功')
 }
-
-onMounted(() => {
-  loadList()
-})
 </script>
 
 <template>
@@ -685,15 +777,21 @@ onMounted(() => {
 
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新增</el-button>
+      <el-button
+        type="danger"
+        :disabled="selectedIds.size === 0"
+        :loading="saving"
+        @click="handleBatchDelete"
+        >批量删除{{
+          selectedIds.size > 0 ? `(${selectedIds.size})` : ''
+        }}</el-button
+      >
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <div
-      ref="tableWrapperRef"
-      v-loading="loading"
-      class="table-wrapper"
-    >
+    <div ref="tableWrapperRef" v-loading="loading" class="table-wrapper">
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -862,7 +960,7 @@ onMounted(() => {
                     v-model="form.items[$index].quantity"
                     :min="0"
                     :max="
-                      form.items[$index].remaining_qty !== undefined
+                      !readonly && form.items[$index].remaining_qty !== undefined
                         ? form.items[$index].remaining_qty
                         : undefined
                     "
@@ -936,7 +1034,7 @@ onMounted(() => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
     display: flex;
     gap: 8px;
   }

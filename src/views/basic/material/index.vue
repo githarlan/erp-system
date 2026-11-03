@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import {
   ref,
   reactive,
@@ -8,13 +8,20 @@ import {
   markRaw,
   h
 } from 'vue'
-import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
+import {
+  ElMessage,
+  ElMessageBox,
+  ElTag,
+  ElButton,
+  ElCheckbox
+} from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import {
   materialList,
   materialCreate,
   materialUpdate,
-  materialDelete
+  materialDelete,
+  materialBatchDelete
 } from '@/api/basic'
 import type {
   MaterialItem,
@@ -27,8 +34,10 @@ import { usePermission } from '@/composables/usePermission'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useActionColWidth } from '@/composables/useActionColWidth'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'BasicMaterial' })
 
@@ -39,11 +48,16 @@ const tableWidth = useTableWidth()
 const CACHE_KEY = 'page:basic:material:query'
 
 const list = ref<MaterialItem[]>([])
+// 操作列动态宽度：根据每行实际按钮数取最大值
+const actionColWidth = useActionColWidth(list, (_row) => 2)
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
+useTableScrollRestore(tableRef)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
 const saving = ref(false)
+const selectedIds = ref<Set<number>>(new Set())
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
 const dialogType = ref<'create' | 'edit'>('create')
@@ -188,7 +202,77 @@ async function handleDelete(row: any) {
   }
 }
 
-const tableColumns = useAutoFillColumns(tableWidth, [
+function isRowSelected(row: any) {
+  return selectedIds.value.has(row.id)
+}
+
+const isAllSelected = computed(() => {
+  if (list.value.length === 0) return false
+  return list.value.every((r) => selectedIds.value.has(r.id))
+})
+const isIndeterminate = computed(() => {
+  if (list.value.length === 0) return false
+  const sel = list.value.filter((r) => selectedIds.value.has(r.id)).length
+  return sel > 0 && sel < list.value.length
+})
+
+function toggleRow(row: any) {
+  const next = new Set(selectedIds.value)
+  if (next.has(row.id)) next.delete(row.id)
+  else next.add(row.id)
+  selectedIds.value = next
+}
+
+function toggleAll() {
+  const next = new Set(selectedIds.value)
+  if (isAllSelected.value) {
+    list.value.forEach((r) => next.delete(r.id))
+  } else {
+    list.value.forEach((r) => next.add(r.id))
+  }
+  selectedIds.value = next
+}
+
+async function handleBatchDelete() {
+  if (selectedIds.value.size === 0) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除选中的 ${selectedIds.value.size} 条物料吗？`,
+      '提示',
+      {
+        type: 'error',
+        icon: markRaw(Delete),
+        customClass: 'delete-message-box'
+      }
+    )
+    const ids = Array.from(selectedIds.value)
+    const res: any = await materialBatchDelete(ids)
+    const msg = res?.data?.message || res?.message || '操作完成'
+    ElMessage.success(msg)
+    selectedIds.value = new Set()
+    loadList()
+  } catch {
+    // cancel
+  }
+}
+
+const _rawColumns: any[] = [
+  {
+    key: '__selection',
+    title: '',
+    width: 44,
+    cellRenderer: ({ rowData }: any) =>
+      h(ElCheckbox, {
+        modelValue: isRowSelected(rowData),
+        onChange: () => toggleRow(rowData)
+      }),
+    headerCellRenderer: () =>
+      h(ElCheckbox, {
+        modelValue: isAllSelected.value,
+        indeterminate: isIndeterminate.value,
+        onChange: () => toggleAll()
+      })
+  },
   { key: 'id', dataKey: 'id', title: 'ID', width: 80, resizable: true },
   {
     key: 'code',
@@ -242,7 +326,7 @@ const tableColumns = useAutoFillColumns(tableWidth, [
     key: 'actions',
     dataKey: 'actions',
     title: '操作',
-    width: 180,
+    width: 130,
     fixed: 'right',
     cellRenderer: ({ rowData }: any) =>
       h('div', { class: 'table-actions' }, [
@@ -268,7 +352,15 @@ const tableColumns = useAutoFillColumns(tableWidth, [
         )
       ])
   }
-])
+]
+
+const tableColumns = useAutoFillColumns(tableWidth, computed(() =>
+  _rawColumns.map((c: any) =>
+    c.key === 'actions' || c.key === 'action'
+      ? { ...c, width: actionColWidth.value }
+      : c
+  )
+))
 
 const exportColumns: ExportColumn[] = [
   { prop: 'id', label: 'ID' },
@@ -358,15 +450,21 @@ onBeforeUnmount(() => {
       <el-button type="primary" :disabled="!canEdit" @click="openCreate"
         >新增</el-button
       >
+      <el-button
+        type="danger"
+        :disabled="selectedIds.size === 0"
+        :loading="saving"
+        @click="handleBatchDelete"
+        >批量删除{{
+          selectedIds.size > 0 ? `(${selectedIds.size})` : ''
+        }}</el-button
+      >
       <el-button @click="exportExcel">导出</el-button>
     </div>
 
-    <div
-      ref="tableWrapperRef"
-      v-loading="loading"
-      class="table-wrapper"
-    >
+    <div ref="tableWrapperRef" v-loading="loading" class="table-wrapper">
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -456,7 +554,7 @@ onBeforeUnmount(() => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
     display: flex;
     gap: 8px;
   }

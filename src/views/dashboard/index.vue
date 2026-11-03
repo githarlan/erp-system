@@ -44,8 +44,7 @@ const fmtMoney = (n: number) => {
 }
 
 async function loadOverview() {
-  const res: any = await getDashboardOverview()
-  const d = res.data
+  const d: any = await getDashboardOverview()
   cards.value[0].value = String(d.user_count ?? 0)
   cards.value[1].value = String(d.material_count ?? 0)
   cards.value[2].value = String(d.pur_order_count ?? 0)
@@ -57,8 +56,7 @@ async function loadOverview() {
 }
 
 async function loadTrend() {
-  const res: any = await getDashboardTrend(trendDays.value)
-  const d = res.data
+  const d: any = await getDashboardTrend(trendDays.value)
   if (!trendChart) return
   trendChart.setOption({
     tooltip: { trigger: 'axis', valueFormatter: (v: number) => fmtMoney(v) },
@@ -99,8 +97,7 @@ async function loadTrend() {
 }
 
 async function loadPie() {
-  const res: any = await getDashboardStockByCategory()
-  const data = res.data || []
+  const data: any[] = (await getDashboardStockByCategory()) || []
   if (!pieChart) return
   pieChart.setOption({
     tooltip: { trigger: 'item', formatter: '{b}: ¥{c} ({d}%)' },
@@ -120,8 +117,8 @@ async function loadPie() {
 }
 
 async function loadTopSuppliers() {
-  const res: any = await getDashboardTopSuppliers(10)
-  const data = (res.data || []) as { name: string; value: number }[]
+  const data: { name: string; value: number }[] =
+    (await getDashboardTopSuppliers(10)) || []
   if (!supplierChart) return
   const names = data.map((d) => d.name)
   const values = data.map((d) => d.value)
@@ -161,8 +158,8 @@ async function loadTopSuppliers() {
 }
 
 async function loadTopCustomers() {
-  const res: any = await getDashboardTopCustomers(10)
-  const data = (res.data || []) as { name: string; value: number }[]
+  const data: { name: string; value: number }[] =
+    (await getDashboardTopCustomers(10)) || []
   if (!customerChart) return
   const names = data.map((d) => d.name)
   const values = data.map((d) => d.value)
@@ -202,8 +199,7 @@ async function loadTopCustomers() {
 }
 
 async function loadArAp() {
-  const res: any = await getDashboardReceivablePayable(6)
-  const d = res.data
+  const d: any = await getDashboardReceivablePayable(6)
   if (!arApChart) return
   arApChart.setOption({
     tooltip: { trigger: 'axis', valueFormatter: (v: number) => fmtMoney(v) },

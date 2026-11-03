@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, computed, onMounted, h, nextTick } from 'vue'
 import { ElMessage, ElMessageBox, ElTag, ElButton } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
@@ -10,12 +10,17 @@ import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useActionColWidth } from '@/composables/useActionColWidth'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'FinanceReceipt' })
 
 const tableWidth = useTableWidth()
 const list = ref<any[]>([])
+const actionColWidth = useActionColWidth(list, (_row) => 1)
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
+useTableScrollRestore(tableRef)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
@@ -272,7 +277,7 @@ function onAccountEndReached(direction: string) {
   })
 }
 
-const tableColumns = useAutoFillColumns(tableWidth, [
+const _rawColumns: any[] = [
   {
     key: 'receipt_no',
     dataKey: 'receipt_no',
@@ -354,7 +359,6 @@ const tableColumns = useAutoFillColumns(tableWidth, [
     key: 'actions',
     dataKey: 'actions',
     title: '操作',
-    width: 180,
     fixed: 'right',
     resizable: true,
     cellRenderer: ({ rowData }: any) =>
@@ -371,7 +375,15 @@ const tableColumns = useAutoFillColumns(tableWidth, [
         )
       ])
   }
-])
+]
+
+const tableColumns = useAutoFillColumns(tableWidth, computed(() =>
+  _rawColumns.map((c: any) =>
+    c.key === 'actions' || c.key === 'action'
+      ? { ...c, width: actionColWidth.value }
+      : c
+  )
+))
 
 const exportColumns: ExportColumn[] = [
   { prop: 'receipt_no', label: '收款单号' },
@@ -452,6 +464,7 @@ onMounted(() => {
       class="table-wrapper"
     >
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -613,7 +626,7 @@ onMounted(() => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
     display: flex;
     gap: 8px;
   }

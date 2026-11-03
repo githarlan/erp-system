@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount, h } from 'vue'
 import { ElMessage, ElTag } from 'element-plus'
 import { logList } from '@/api/system'
@@ -8,6 +8,7 @@ import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
 import { exportToExcel } from '@/utils/export'
 import type { ExportColumn } from '@/utils/export'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'SystemLog' })
 
@@ -17,6 +18,8 @@ const CACHE_KEY = 'page:system:log:query'
 
 const list = ref<LogItem[]>([])
 const tableWrapperRef = ref<HTMLElement>()
+const tableRef = ref<any>(null)
+useTableScrollRestore(tableRef)
 const tableHeight = useTableHeight(list, tableWrapperRef)
 const total = ref(0)
 const loading = ref(false)
@@ -250,6 +253,7 @@ onBeforeUnmount(() => {
       class="table-wrapper"
     >
       <el-table-v2
+        ref="tableRef"
         fixed
         :columns="tableColumns"
         :data="list"
@@ -278,7 +282,7 @@ onBeforeUnmount(() => {
   padding: 16px;
   border-radius: 6px;
   .toolbar {
-    margin: 12px 0;
+    margin: 0 0 12px 0;
     display: flex;
     gap: 8px;
   }

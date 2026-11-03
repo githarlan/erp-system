@@ -7,6 +7,7 @@ import type { ExportColumn } from '@/utils/export'
 import { useTableWidth } from '@/composables/useTableWidth'
 import { useAutoFillColumns } from '@/composables/useAutoFillColumns'
 import { useTableHeight } from '@/composables/useTableHeight'
+import { useTableScrollRestore } from '@/composables/useTableScrollRestore'
 
 defineOptions({ name: 'FinanceReport' })
 
@@ -23,6 +24,12 @@ const loading = ref(false)
 const apWrapperRef = ref<HTMLElement>()
 const arWrapperRef = ref<HTMLElement>()
 const accWrapperRef = ref<HTMLElement>()
+const apTableRef = ref<any>(null)
+const arTableRef = ref<any>(null)
+const accTableRef = ref<any>(null)
+useTableScrollRestore(apTableRef)
+useTableScrollRestore(arTableRef)
+useTableScrollRestore(accTableRef)
 const apTableHeight = useTableHeight(apList, apWrapperRef, 340)
 const arTableHeight = useTableHeight(arList, arWrapperRef, 340)
 const accTableHeight = useTableHeight(accList, accWrapperRef, 340)
@@ -305,6 +312,7 @@ onMounted(loadAll)
       <template #header><b>应付汇总（按供应商）</b></template>
       <div ref="apWrapperRef" class="table-wrapper">
         <el-table-v2
+          ref="apTableRef"
           fixed
           :columns="apColumns"
           :data="apList"
@@ -318,6 +326,7 @@ onMounted(loadAll)
       <template #header><b>应收汇总（按客户）</b></template>
       <div ref="arWrapperRef" class="table-wrapper">
         <el-table-v2
+          ref="arTableRef"
           fixed
           :columns="arColumns"
           :data="arList"
@@ -331,6 +340,7 @@ onMounted(loadAll)
       <template #header><b>账户余额表</b></template>
       <div ref="accWrapperRef" class="table-wrapper">
         <el-table-v2
+          ref="accTableRef"
           fixed
           :columns="accColumns"
           :data="accList"
