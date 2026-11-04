@@ -27,7 +27,8 @@ function closeCtxMenu() {
 
 // 自定义 el-tabs 左右箭头：每次滚动 3 个 tab 宽度，而非一屏
 // 注意：Element Plus 内部用 navOffset ref + transform: translateX 实现滚动，
-// 而非修改 scrollLeft，因此必须基于 offset 判断边界与执行滚动。
+// 且组件重渲染时会用 navOffset 覆盖内联 transform。我们用 CSS 变量 + !important
+// 完全接管 transform，只在 Element Plus 执行 scrollToActiveTab 时才同步偏移。
 function setupTabArrowScroll() {
   const tabsEl = tabsRef.value?.$el as HTMLElement | undefined
   if (!tabsEl) return
@@ -42,35 +43,37 @@ function setupTabArrowScroll() {
     next: tabsEl.querySelector('.el-tabs__nav-next') as HTMLElement | null
   })
 
-  // 尝试访问 Element Plus 内部的 navOffset ref（优先），
-  // 这样修改后 Element Plus 会自动同步 transform 与内部状态。
-  const getNavOffsetRef = (): { value: number } | null => {
-    const tabNav: any = (tabsRef.value as any)?.tabNavRef
-    if (!tabNav) return null
-    const internal = tabNav.$ || tabNav.__vueParentComponent
-    const setupState = internal?.setupState
-    if (setupState?.navOffset != null) return setupState.navOffset
-    return null
-  }
-  const navOffsetRef = getNavOffsetRef()
+  const getMaxOffset = (): number =>
+    Math.max(
+      0,
+      navEl.getBoundingClientRect().width -
+        navScroll.getBoundingClientRect().width
+    )
 
-  // 从 transform 解析当前偏移量（兜底方案）
-  const parseOffsetFromTransform = (): number => {
-    const transform = getComputedStyle(navEl).transform
-    const match = transform.match(/matrix\([^,]+,[^,]+,[^,]+,[^,]+,\s*(-?[\d.]+)/)
-    if (match) return Math.abs(parseFloat(match[1]))
+  // 当前偏移量（通过 CSS 变量控制，完全由我们管理）
+  let desiredOffset = 0
+
+  // 从 CSS 变量读取当前偏移量
+  const getOffset = (): number => {
+    const val = navEl.style.getPropertyValue('--tab-nav-offset')
+    if (val) return parseFloat(val) || 0
     return 0
   }
 
-  const getOffset = (): number => {
-    if (navOffsetRef) return navOffsetRef.value
-    return parseOffsetFromTransform()
+  // 检查激活 tab 是否在可视区域内
+  const isActiveTabVisible = (): boolean => {
+    const activeTab = navEl.querySelector(
+      '.el-tabs__item.is-active'
+    ) as HTMLElement | null
+    if (!activeTab) return true
+    const navScrollRect = navScroll.getBoundingClientRect()
+    const tabRect = activeTab.getBoundingClientRect()
+    return (
+      tabRect.left >= navScrollRect.left - 1 &&
+      tabRect.right <= navScrollRect.right + 1
+    )
   }
 
-  const getMaxOffset = (): number =>
-    Math.max(0, navEl.offsetWidth - navScroll.clientWidth)
-
-  // 根据实际偏移量强制校正箭头禁用态（带容差）
   const updateArrowState = () => {
     const { prev, next } = getBtns()
     const offset = getOffset()
@@ -79,18 +82,16 @@ function setupTabArrowScroll() {
     if (next) next.classList.toggle('is-disabled', offset >= maxOffset - 1)
   }
 
-  // 设置偏移量：优先修改内部 navOffset，否则直接改 transform
+  // 设置偏移量：通过 CSS 变量控制（!important 确保不被覆盖）
   const setOffset = (offset: number) => {
     const clamped = Math.max(0, Math.min(getMaxOffset(), offset))
-    if (navOffsetRef) {
-      navOffsetRef.value = clamped
-    } else {
-      navEl.style.transform = `translateX(-${clamped}px)`
-    }
+    desiredOffset = clamped
+    navEl.style.setProperty('--tab-nav-offset', `${clamped}px`)
+    updateArrowState()
   }
 
-  // MutationObserver：Element Plus 内部会根据自身状态反复设置 is-disabled，
-  // 我们拦截 class 变更，立即按真实 offset 校正，避免禁用态错乱
+  // MutationObserver：Element Plus 会反复设置箭头的 is-disabled class，
+  // 我们拦截并按真实偏移量校正
   let classObserver: MutationObserver | null = null
   const observeButtons = () => {
     const { prev, next } = getBtns()
@@ -110,8 +111,23 @@ function setupTabArrowScroll() {
       })
   }
 
-  // 监听 .el-tabs__nav 的 transform 变化（Element Plus 内部修改 navOffset 时会触发）
+  // 监听 .el-tabs__nav 的 style 变化
+  // Element Plus 会修改内联 transform（被 !important 覆盖，不影响显示），
+  // 我们解析它想要的偏移量：如果是 scrollToActiveTab（激活 tab 不可见），同步；
+  // 否则忽略（保持我们的偏移量）。
   new MutationObserver(() => {
+    const inlineTransform = navEl.style.transform
+    if (!inlineTransform) return
+    const match = inlineTransform.match(/translateX\((-?[\d.]+)px\)/)
+    if (!match) return
+    const epOffset = Math.abs(parseFloat(match[1]))
+    const diff = Math.abs(epOffset - desiredOffset)
+    if (diff <= 2) return
+    // 激活 tab 不可见 → 是 scrollToActiveTab，同步偏移量
+    if (!isActiveTabVisible()) {
+      desiredOffset = epOffset
+      navEl.style.setProperty('--tab-nav-offset', `${epOffset}px`)
+    }
     updateArrowState()
   }).observe(navEl, { attributes: true, attributeFilter: ['style'] })
 
@@ -125,7 +141,6 @@ function setupTabArrowScroll() {
       if (!btn) return
       e.stopPropagation()
       e.preventDefault()
-      // 已到边界的箭头不响应点击
       if (btn.classList.contains('is-disabled')) return
       const items = Array.from(
         tabsEl.querySelectorAll('.el-tabs__item')
@@ -137,27 +152,41 @@ function setupTabArrowScroll() {
       }
       const newOffset = getOffset() + (nextBtn ? step : -step)
       setOffset(newOffset)
-      // 修改后立即校正箭头状态
-      updateArrowState()
     },
     true
   )
 
-  // 监听 tab 数量变化：Element Plus 会在溢出阈值时增删箭头按钮
-  // 用 requestAnimationFrame 等待浏览器完成布局，否则 offsetWidth 可能是旧值
+  // 监听 tab 数量变化：等待布局完成后同步状态
   new MutationObserver(() => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        updateArrowState()
-        observeButtons()
+        // 让 Element Plus 的 scrollToActiveTab 先执行
+        setTimeout(() => {
+          // 如果当前偏移量超出新边界，夹紧
+          const maxOffset = getMaxOffset()
+          if (desiredOffset > maxOffset) {
+            setOffset(maxOffset)
+          } else {
+            updateArrowState()
+          }
+          observeButtons()
+        }, 60)
       })
     })
   }).observe(navEl, { childList: true })
 
-  // 监听滚动容器尺寸变化（窗口缩放、tab 宽度变化等）
+  // 监听容器尺寸变化
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => updateArrowState()).observe(navScroll)
-    new ResizeObserver(() => updateArrowState()).observe(navEl)
+    new ResizeObserver(() => {
+      const maxOffset = getMaxOffset()
+      if (desiredOffset > maxOffset) setOffset(maxOffset)
+      else updateArrowState()
+    }).observe(navScroll)
+    new ResizeObserver(() => {
+      const maxOffset = getMaxOffset()
+      if (desiredOffset > maxOffset) setOffset(maxOffset)
+      else updateArrowState()
+    }).observe(navEl)
   }
 
   nextTick(() => {
@@ -595,6 +624,11 @@ function handleCommand(cmd: string) {
 .layout-tabs :deep(.el-tabs__nav-prev.is-disabled),
 .layout-tabs :deep(.el-tabs__nav-next.is-disabled) {
   cursor: not-allowed !important;
+}
+/* 用 CSS 变量 + !important 接管 .el-tabs__nav 的 transform，
+   避免 Element Plus 重新渲染时用内部 navOffset 覆盖我们的偏移量 */
+.layout-tabs :deep(.el-tabs__nav) {
+  transform: translateX(calc(-1 * var(--tab-nav-offset, 0px))) !important;
 }
 .page-content {
   flex: 1;
