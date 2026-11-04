@@ -112,11 +112,16 @@ function setupTabArrowScroll() {
   }
 
   // 监听 .el-tabs__nav 的 style 变化
-  // Element Plus 会修改内联 transform（被 !important 覆盖，不影响显示），
+  // 注意：setProperty('--tab-nav-offset') 也会触发 style 变化，
+  // 所以必须记录上次内联 transform，只在 transform 真正变化时才处理。
+  // Element Plus 修改内联 transform（被 !important 覆盖，不影响显示），
   // 我们解析它想要的偏移量：如果是 scrollToActiveTab（激活 tab 不可见），同步；
   // 否则忽略（保持我们的偏移量）。
+  let lastInlineTransform = ''
   new MutationObserver(() => {
     const inlineTransform = navEl.style.transform
+    if (inlineTransform === lastInlineTransform) return
+    lastInlineTransform = inlineTransform
     if (!inlineTransform) return
     const match = inlineTransform.match(/translateX\((-?[\d.]+)px\)/)
     if (!match) return
