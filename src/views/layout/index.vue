@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore, useTagsStore } from '@/stores'
 import type { MenuNode } from '@/types/system/menu'
+import AiChatWidget from '@/components/AiChatWidget.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -511,6 +512,7 @@ function handleCommand(cmd: string) {
         </router-view>
       </el-main>
     </el-container>
+    <AiChatWidget />
   </el-container>
 </template>
 
