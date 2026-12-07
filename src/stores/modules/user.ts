@@ -38,7 +38,11 @@ export const useUserStore = defineStore('user', {
     /** 是否已登录 */
     isLoggedIn: (state) => !!state.access_token,
     /** 当前角色编码 */
-    roleCode: (state) => state.user?.role_code || ''
+    roleCode: (state) => state.user?.role_code || '',
+    /** 是否观察者角色（只读，不可修改任何业务数据） */
+    isViewer: (state) => state.user?.role_code === 'viewer',
+    /** 是否超管 */
+    isSuperAdmin: (state) => state.user?.role_code === 'super_admin'
   },
   actions: {
     /** 登录 */

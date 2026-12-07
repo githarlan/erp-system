@@ -12,6 +12,17 @@ dist
 dist-ssr
 *.local
 
+# 本地敏感配置，不要进 Git
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# 临时测试脚本（防止 SSH 密码、DB 密码泄露）
+tmp_*.*
+*.mjs.bak
+*.ps1.bak
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -354,7 +354,7 @@ const _rawColumns: any[] = [
           {
             link: true,
             type: 'primary',
-            disabled: !(canEdit.value && !isSelf(rowData)),
+            disabled: !canEdit.value,
             onClick: () => openEdit(rowData)
           },
           () => '编辑'
@@ -364,7 +364,7 @@ const _rawColumns: any[] = [
           {
             link: true,
             type: 'warning',
-            disabled: !(canEdit.value && !isSelf(rowData)),
+            disabled: !canEdit.value,
             onClick: () => openResetPwd(rowData)
           },
           () => '重置密码'

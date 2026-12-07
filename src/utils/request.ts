@@ -61,6 +61,25 @@ request.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
     }
+    // 观察者角色：前端提前拦截非查询类写请求，避免发送到后端
+    if (userStore.isViewer) {
+      const method = (config.method || 'get').toUpperCase()
+      const url = config.url || ''
+      const allowWrite =
+        url.includes('/auth/logout') ||
+        url.includes('/auth/login') ||
+        url.includes('/auth/refresh') ||
+        url.includes('/auth/captcha') ||
+        url.includes('/auth/captcha-status') ||
+        url.includes('/ai/chat') ||
+        url.includes('/dashboard/screen')
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !allowWrite) {
+        ElMessage.warning('观察者角色仅可查看数据，不可修改')
+        const err: any = new Error('观察者角色仅可查看数据，不可修改')
+        err._viewerBlocked = true
+        return Promise.reject(err)
+      }
+    }
     return config
   },
   (error) => Promise.reject(error)

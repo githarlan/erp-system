@@ -139,6 +139,12 @@ export const asyncRoutes: RouteRecordRaw[] = [
       }
     ]
   },
+  {
+    path: '/screen',
+    name: 'Screen',
+    component: () => import('@/views/screen/index.vue'),
+    meta: { title: '数据大屏', hidden: true }
+  },
   { path: '/:pathMatch(.*)*', redirect: '/dashboard', meta: { hidden: true } }
 ]
 

@@ -13,6 +13,10 @@ const tagsStore = useTagsStore()
 
 const collapse = ref(false)
 
+function goScreen() {
+  router.push('/screen')
+}
+
 const ctxMenuX = ref(0)
 const ctxMenuY = ref(0)
 const ctxMenuTag = ref<any>(null)
@@ -450,6 +454,10 @@ function handleCommand(cmd: string) {
             </template>
           </el-tab-pane>
         </el-tabs>
+        <div class="screen-entry" @click="goScreen">
+          <el-icon><Monitor /></el-icon>
+          <span>数据大屏</span>
+        </div>
         <el-dropdown trigger="click" @command="handleCommand">
           <div class="user-info">
             <el-avatar :size="32" :src="userStore.user?.avatar">
@@ -582,6 +590,28 @@ function handleCommand(cmd: string) {
   cursor: pointer;
   flex-shrink: 0;
   margin-right: 12px;
+}
+.screen-entry {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  margin-right: 14px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  font-size: 13px;
+  color: #1f7fd4;
+  cursor: pointer;
+  background: linear-gradient(135deg, rgba(0, 150, 255, 0.1), rgba(0, 200, 255, 0.16));
+  border: 1px solid rgba(0, 150, 255, 0.3);
+  transition: all 0.2s ease;
+}
+.screen-entry:hover {
+  color: #fff;
+  background: linear-gradient(135deg, #0b7ae0, #00b4ff);
+  border-color: #00b4ff;
+  box-shadow: 0 2px 10px rgba(0, 150, 255, 0.35);
 }
 .user-info {
   display: flex;
