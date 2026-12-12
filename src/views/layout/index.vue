@@ -594,6 +594,7 @@ function handleCommand(cmd: string) {
 .screen-entry {
   display: flex;
   align-items: center;
+  line-height: 1;
   gap: 5px;
   height: 32px;
   padding: 0 12px;

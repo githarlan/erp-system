@@ -19,7 +19,7 @@ let isRefreshing = false
 let pendingQueue: PendingTask[] = []
 
 const getBaseURL = () =>
-  import.meta.env.VITE_API_BASE_URL || 'http://192.168.0.183:85/api'
+  import.meta.env.VITE_API_BASE_URL || '/api'
 
 const request = axios.create({
   baseURL: getBaseURL(),

@@ -29,7 +29,6 @@ const captchaImage = ref('')
 const captchaId = ref('')
 const captchaLoading = ref(false)
 const lockTip = ref('')
-const showPassword = ref(false)
 
 const rules = computed(() => {
   if (needCaptcha.value) {
@@ -105,20 +104,29 @@ async function handleSubmit() {
     const redirect = (route.query.redirect as string) || '/dashboard'
     router.replace(redirect)
   } catch (err: any) {
-    const resp = err?._response
-    if (resp?.data?.need_captcha) {
+    // 兼容两种错误来源：
+    //   1. request.ts 手动构造的 err._response = {code, message, data}
+    //   2. axios 原始 err.response.data = {code, message, data}（HTTP 401 等）
+    const body = err?._response || err?.response?.data || {}
+    const msg = body.message || err?.message || '登录失败'
+
+    if (body?.data?.need_captcha) {
       needCaptcha.value = true
       form.captcha_code = ''
-      if (resp.data.lock_remaining > 0) {
-        const mins = Math.ceil(resp.data.lock_remaining / 60)
-        lockTip.value = `已连续输错 ${resp.data.fail_count} 次，账号已锁定 ${mins} 分钟，请输入验证码`
-      } else if (resp.data.fail_count >= 2) {
-        lockTip.value = `已连续输错 ${resp.data.fail_count} 次，请输入验证码继续登录`
+      const lock = body.data.lock_remaining || 0
+      const count = body.data.fail_count || 0
+      if (lock > 0) {
+        const mins = Math.ceil(lock / 60)
+        lockTip.value = `已连续输错 ${count} 次，账号已锁定 ${mins} 分钟，请输入验证码`
+      } else if (count >= 2) {
+        lockTip.value = `已连续输错 ${count} 次，请输入验证码继续登录`
       } else {
         lockTip.value = '请输入验证码继续登录'
       }
       fetchCaptcha()
     }
+
+    ElMessage.error(msg)
   } finally {
     loading.value = false
   }
@@ -188,7 +196,7 @@ onMounted(() => {
           <el-form-item prop="password">
             <el-input
               v-model="form.password"
-              :type="showPassword ? 'text' : 'password'"
+              type="password"
               placeholder="请输入密码"
               show-password
             >
@@ -224,18 +232,10 @@ onMounted(() => {
             </div>
           </el-form-item>
 
-          <div class="form-footer">
-            <label class="remember">
-              <input type="checkbox" v-model="showPassword" />
-              <span>显示密码</span>
-            </label>
-          </div>
-
           <button
-            type="button"
+            type="submit"
             class="login-btn"
             :class="{ loading: loading }"
-            @click="handleSubmit"
             :disabled="loading"
           >
             <span v-if="!loading">登 录</span>
@@ -453,28 +453,6 @@ export default { methods: { particleStyle } }
 .input-ico {
   color: #4d6bff;
   font-size: 17px;
-}
-
-.form-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  margin: -4px 0 8px;
-}
-
-.remember {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: #5a6d8a;
-  cursor: pointer;
-
-  input {
-    accent-color: #4d6bff;
-    width: 14px;
-    height: 14px;
-  }
 }
 
 /* ============================ 按钮 ============================ */

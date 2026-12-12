@@ -23,6 +23,11 @@ tmp_*.*
 *.mjs.bak
 *.ps1.bak
 
+# 部署脚本（含服务器地址等运维信息，不入库）
+deploy.js
+deploy/
+*.deploy.mjs
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
