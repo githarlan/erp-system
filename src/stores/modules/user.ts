@@ -23,6 +23,19 @@ function loadFromStorage() {
 
 const initial = loadFromStorage()
 
+/** 菜单树缓存键（sessionStorage，按标签页隔离） */
+const MENU_CACHE_KEY = 'erp_menu_tree'
+
+/** 读取菜单树缓存，命中时首屏可直接渲染侧边栏 */
+function readMenuCache(): MenuItem[] {
+  try {
+    const raw = sessionStorage.getItem(MENU_CACHE_KEY)
+    return raw ? (JSON.parse(raw) as MenuItem[]) : []
+  } catch {
+    return []
+  }
+}
+
 /** 用户 Store */
 export const useUserStore = defineStore('user', {
   state: (): UserState => ({
@@ -32,7 +45,7 @@ export const useUserStore = defineStore('user', {
     menus: [],
     permissions: [],
     loaded: false,
-    menuTreeData: []
+    menuTreeData: readMenuCache()
   }),
   getters: {
     /** 是否已登录 */
@@ -56,6 +69,9 @@ export const useUserStore = defineStore('user', {
       if (this.refresh_token) {
         localStorage.setItem('refresh_token', this.refresh_token)
       }
+      // 换账号后菜单可能不同，清掉旧缓存
+      sessionStorage.removeItem(MENU_CACHE_KEY)
+      this.menuTreeData = []
       return data
     },
     /** 退出登录 */
@@ -77,9 +93,11 @@ export const useUserStore = defineStore('user', {
       this.menus = []
       this.permissions = []
       this.loaded = false
+      this.menuTreeData = []
       localStorage.removeItem('access_token')
       localStorage.removeItem('refresh_token')
       localStorage.removeItem('user')
+      sessionStorage.removeItem(MENU_CACHE_KEY)
     },
     /** 获取当前登录用户信息及菜单权限 */
     async getInfo() {
@@ -117,10 +135,18 @@ export const useUserStore = defineStore('user', {
     },
     /** 刷新系统菜单树（侧边栏和菜单管理页共用） */
     async refreshMenuTree() {
+      // 缓存命中时先用缓存渲染，接口在后台刷新，首屏不必等网络
+      if (!this.menuTreeData.length) {
+        const cached = readMenuCache()
+        if (cached.length) this.menuTreeData = cached
+      }
       try {
-        this.menuTreeData = await fetchMenuTree()
+        const tree = await fetchMenuTree()
+        this.menuTreeData = tree
+        sessionStorage.setItem(MENU_CACHE_KEY, JSON.stringify(tree))
       } catch {
-        this.menuTreeData = []
+        // 请求失败时保留已有缓存，不清空侧边栏
+        if (!this.menuTreeData.length) this.menuTreeData = []
       }
       return this.menuTreeData
     }

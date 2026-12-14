@@ -298,10 +298,6 @@ const menuItems = computed(() => {
   return toMenuOptions(userStore.menuTreeData)
 })
 
-onMounted(() => {
-  userStore.refreshMenuTree()
-})
-
 const visitedViews = computed(() => tagsStore.visitedViews)
 const cachedViews = computed(() => tagsStore.cachedViews)
 
